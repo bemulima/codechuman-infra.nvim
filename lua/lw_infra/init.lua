@@ -351,6 +351,9 @@ local function resource_actions(resource, shortcut)
     and not resource.access_status:match("^BLOCKED")
   if main_postgres(resource) then actions[1] = { "t  Open psql · Read Only", "psql" } end
   if online then
+    if resource.engine == "mailpit" or resource.engine == "minio" then
+      table.insert(actions, {"o  Open Web UI", "browser"})
+    end
     local sql = resource.engine == "postgres" or resource.engine == "clickhouse"
     for index, item in ipairs(ACTIONS[resource.engine] or {}) do
       if not sql or resource.kind ~= "main" or index <= 3 then table.insert(actions, item) end
@@ -375,6 +378,27 @@ local function resource_actions(resource, shortcut)
     local op=action[2]
     if op=="info" then info({kind="resource",resource=resource}); return end
     if op=="refresh" then M.refresh(); return end
+    if op=="browser" then
+      if state.read_cancel then state.read_cancel() end
+      state.progress="Checking "..resource.engine.." Web UI…   x cancel"
+      repaint()
+      state.read_cancel=require("lw_infra.browser").open(state.client,resource,function(err)
+        if serial ~= state.serial then return end
+        state.progress,state.read_cancel=nil,nil
+        repaint()
+        if not err then return end
+        local hints = {
+          WEB_PORT_UNAVAILABLE = resource.engine=="minio"
+            and "No approved local MinIO console on 9001/tcp. Port 9000 is the S3 API."
+            or "No approved local Mailpit UI on 8025/tcp.",
+          WEB_HTML_UNAVAILABLE = "Expected an available HTML page without redirects.",
+          LOCAL_RESPONSE_INVALID = "Update lw with make dit-update dit-check.",
+        }
+        panel(resource.environment_id.." / "..resource.engine.." Web UI",
+          {err,hints[err] or "Refresh the registry and check access."})
+      end)
+      return
+    end
     if op=="psql" then psql(resource.resource, resource); return end
     if op=="logs" then M.logs(resource); return end
     if op=="dadbod" then M.dadbod(); return end

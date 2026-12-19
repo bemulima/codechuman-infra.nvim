@@ -147,7 +147,7 @@ recognisable epic key. The short suffix disambiguates similar worktrees.
 | t | MAIN PostgreSQL terminal or configured external terminal |
 | b / d | Configured worktree Dadbod / managed DBeaver project |
 | l on a service | Worktree logs with approved redaction policy |
-| o | Configured external browser opener |
+| o | Open Web UI for Mailpit or MinIO, or configured external opener |
 | r / x | Refresh / cancel pending Explorer requests |
 | q | Close the pane |
 
@@ -196,3 +196,21 @@ opts = {
   shortcuts = { InfraPsqlToggle = "<leader>it", InfraPsqlClose = "<leader>iq" },
 }
 ```
+
+### Local web consoles
+
+After updating Infrastructure with `make dit-update dit-check yes=all`, restart
+Neovim and use `:InfraOpen`. On a running Mailpit or MinIO resource press
+`o` or choose **Open Web UI** with Enter. Press `x` to cancel the check.
+
+DIT resolves the selected environment again before each launch. Only a
+single approved local mapping for Mailpit 8025 or MinIO Console 9001 is
+eligible. MAIN currently forbids publishing MinIO. Port 9000 serves S3.
+The plugin checks for HTTP 200 HTML with curl without following redirects.
+It passes only the local root URL to the default browser. Browser sessions
+have their own permissions and can allow writes.
+
+For another project's direct browser service (including Grafana or RabbitMQ
+Management), set `web_ui=true`, `host="127.0.0.1"` and the numeric UI port in
+its trusted Lua connection profile. Run **Check status** before pressing `o`.
+Only use this for local HTTP consoles serving HTML directly at the root.
