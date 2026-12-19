@@ -45,6 +45,7 @@ function M.resources(value)
       engine = row.engine, project = row.project, resource = row.resource,
       kind = row.kind, state = row.state, access_status = row.access_status,
       generation = generation,
+      service = token(row.container_service, "^[a-z0-9_.-]+$") and row.container_service or nil,
     }
   end
   table.sort(resources, function(a, b)
@@ -54,50 +55,7 @@ function M.resources(value)
   return resources
 end
 
-function M.tree(resources, filter, collapsed)
-  local lines = { "Codechuman Infrastructure", "READ ONLY | local inspection",
-    "Enter: open  r: refresh  h/l: fold  q: close", "" }
-  local nodes, groups, order = {}, {}, {}
-  local function line(text, node)
-    lines[#lines + 1] = text
-    nodes[#lines] = node
-  end
-  for _, r in ipairs(resources) do
-    if not filter or r.environment_id == filter then
-      local group = groups[r.environment_id]
-      if not group then
-        group = { env = r.environment_id, project = r.project, engines = {}, order = {} }
-        groups[r.environment_id] = group
-        order[#order + 1] = r.environment_id
-      end
-      if not group.engines[r.engine] then
-        group.engines[r.engine] = {}
-        group.order[#group.order + 1] = r.engine
-      end
-      table.insert(group.engines[r.engine], r)
-    end
-  end
-  for _, id in ipairs(order) do
-    local g = groups[id]
-    line((collapsed[id] and "> " or "v ") .. (id == "main" and "MAIN" or g.project)
-      .. " [" .. id .. "]", { kind = "group", key = id, environment_id = id })
-    if not collapsed[id] then
-      for _, engine in ipairs(g.order) do
-        local key = id .. "/" .. engine
-        line("  " .. (collapsed[key] and "> " or "v ") .. engines[engine],
-          { kind = "group", key = key, environment_id = id })
-        if not collapsed[key] then
-          for _, r in ipairs(g.engines[engine]) do
-            line("    " .. r.resource .. " [" .. r.state .. "] " .. r.access_status,
-              { kind = "resource", resource = r, environment_id = id })
-          end
-        end
-      end
-    end
-  end
-  if #order == 0 then line("No observed resources. Refresh or check admissions.", nil) end
-  return lines, nodes
-end
+M.tree = require("lw_infra.tree").render
 
 local function cell(value)
   local text
@@ -128,6 +86,12 @@ function M.result_lines(context, value)
       if type(section) == "table" and type(section.columns) == "table"
         and type(section.rows) == "table" then
         lines[#lines + 1] = "== " .. cell(name) .. " =="
+        if name == "tables" and #section.rows == 0 and value.status == "PASS" then
+          lines[#lines + 1] = "No tables visible to this role. The database may contain other tables."
+          if context.environment_id == "main" and context.engine == "postgres" then
+            lines[#lines + 1] = "PostgreSQL: try :InfraPsql " .. cell(context.resource) .. " then \\dt public.*"
+          end
+        end
         local header = {}
         for _, c in ipairs(section.columns) do header[#header + 1] = cell(c) end
         lines[#lines + 1] = table.concat(header, " | ")

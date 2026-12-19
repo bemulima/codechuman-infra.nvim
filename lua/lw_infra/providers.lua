@@ -34,6 +34,10 @@ end
 function M.registry(client, dit, callback)
   return client:run({ "registry", "list" }, { admissions=true, main=true }, function(value, err)
     if err then return callback(nil, err) end
+    if value and value.status=="BLOCKED" and type(value.code)=="string" and value.code:match("^[A-Z0-9_]+$") then
+      local hint=value.code=="DIT_INSTALL_SOURCE_DRIFT" and " · make dit-update dit-check" or " · r to retry"
+      return callback(nil,value.code..hint)
+    end
     local rows, problem = require("lw_infra.view").resources(value)
     if not rows then return callback(nil, problem) end
     callback(vim.tbl_filter(function(row)

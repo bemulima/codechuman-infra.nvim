@@ -65,22 +65,67 @@ local function show(context_value, value)
   return buf
 end
 
+local ns = vim.api.nvim_create_namespace("InfraExplorer")
+local function panel(label, lines)
+  table.insert(lines, 1, label)
+  table.insert(lines, 2, "")
+  lines[#lines+1] = ""
+  lines[#lines+1] = "q close"
+  local buf = view.scratch("info", {environment_id="ALL",local_only=true},lines,false)
+  local width = math.min(82, vim.o.columns-6)
+  local height = math.min(#lines+3, vim.o.lines-5)
+  vim.api.nvim_open_win(buf,true,{relative="editor",border="rounded",style="minimal",
+    row=math.floor((vim.o.lines-height)/2)-1,col=math.floor((vim.o.columns-width)/2),
+    width=width,height=height})
+  vim.wo.wrap=true
+  vim.api.nvim_buf_set_extmark(buf,ns,0,0,{end_col=#label,hl_group="Title"})
+  for _, key in ipairs({"q","<Esc>"}) do
+    vim.keymap.set("n",key,"<cmd>close<CR>",{buffer=buf,silent=true})
+  end
+end
+
+local function info(node)
+  if node.kind == "external" then
+    local r=node.target
+    panel(r.id,{r.provider.." / "..r.spec.type, "Client: "..r.spec.client,
+      "Status: "..r.status, r.file, "Enter → Check status to verify the target."})
+  elseif node.kind == "resource" then
+    local r=node.resource
+    local hint = "Access is checked when opening. The registry alone does not grant access."
+    if r.state ~= "RUNNING" then hint="Check container state and refresh with r."
+    elseif r.access_status == "BLOCKED_AUTHORITY" then hint="Check make dit-auth-status."
+    elseif r.access_status:match("^BLOCKED") then hint="No approved read route. Check the provider configuration."
+    elseif r.kind=="main" and r.engine=="postgres" then
+      hint="t opens read-only psql. Check access with make dit-access-status."
+    end
+    panel(r.engine.." / "..r.resource,{"Project: "..r.project,"Environment: "..r.environment_id,
+      "Container: "..r.state,"Access: "..r.access_status,"ID: "..r.connection_id,"",hint})
+  end
+end
+
 local function repaint()
   if not valid(state.buf) then return end
-  local lines, nodes = view.tree(state.resources, state.filter, state.collapsed)
-  if state.external then
-    if #state.resources == 0 then table.remove(lines) end
-    if state.dit.name then lines[1] = "Infrastructure / " .. state.dit.name end
-    for _, problem in ipairs(state.errors) do lines[#lines+1] = "! " .. problem end
-    for _, r in ipairs(state.external) do
-      lines[#lines+1] = r.id .. " [" .. r.status .. "] " .. r.provider
-      nodes[#lines] = {kind="external", target=r}
+  local win=vim.fn.win_findbuf(state.buf)[1]
+  local cursor=win and vim.api.nvim_win_get_cursor(win)[1]
+  local current=state.nodes[cursor]
+  local wanted=state.restore or (current and current.key)
+  local lines,nodes,marks=view.tree(state.resources,state.filter,state.collapsed,{
+    external=state.external, name=state.dit and state.dit.name, errors=state.errors,
+    progress=state.progress,width=win and vim.api.nvim_win_get_width(win)})
+  state.nodes=nodes
+  vim.bo[state.buf].modifiable=true
+  vim.api.nvim_buf_set_lines(state.buf,0,-1,false,lines)
+  vim.bo[state.buf].modifiable=false
+  vim.api.nvim_buf_clear_namespace(state.buf,ns,0,-1)
+  for _, m in ipairs(marks) do
+    vim.api.nvim_buf_set_extmark(state.buf,ns,m[1],m[2],{end_col=m[3],hl_group=m[4]})
+  end
+  if win and wanted then
+    for i,node in pairs(nodes) do
+      if node.key==wanted then vim.api.nvim_win_set_cursor(win,{i,0}); break end
     end
   end
-  state.nodes = nodes
-  vim.bo[state.buf].modifiable = true
-  vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
-  vim.bo[state.buf].modifiable = false
+  if not state.loading then state.restore=nil end
 end
 
 local function discover()
@@ -99,13 +144,20 @@ function M.refresh()
   local serial = state.serial
   if state.cancel then state.cancel(); state.cancel = nil end
   for _, r in ipairs(state.external or {}) do if r.cancel then r.cancel() end end
+  if state.read_cancel then state.read_cancel(); state.read_cancel=nil end
+  local win=valid(state.buf) and vim.fn.win_findbuf(state.buf)[1]
+  local selected=win and state.nodes[vim.api.nvim_win_get_cursor(win)[1]]
+  state.restore=selected and selected.key or state.restore
   state.resources = {}
   state.external, state.dit, state.errors = discover()
+  state.loading=next(state.dit) ~= nil
+  state.progress=state.loading and "Loading registry…   x cancel" or nil
   repaint()
   if not next(state.dit) then return end
   state.cancel = providers.registry(state.client, state.dit, function(resources, err)
     if serial ~= state.serial then return end
     state.cancel = nil
+    state.loading,state.progress=false,nil
     if err then
       table.insert(state.errors, err)
       notify(err)
@@ -122,12 +174,12 @@ function M.refresh()
   end)
 end
 
-local function provider_menu(r)
+local function provider_menu(r, shortcut)
   local serial = state.serial
-  vim.ui.select(providers.actions(r), {prompt=r.id}, function(choice)
+  local function choose(choice)
     if not choice or serial ~= state.serial then return end
     if choice == "Connection information" then
-      vim.notify(table.concat({r.id, r.provider, r.spec.type, r.spec.client, r.status, r.file}, " | "))
+      info({kind="external",target=r})
       return
     end
     if r.busy then return end
@@ -141,7 +193,11 @@ local function provider_menu(r)
     if choice == "Check status" then cancel = providers.check(r, done)
     else cancel = providers.open(r, done, function() return serial == state.serial end) end
     if r.busy then r.cancel, r.status = cancel, "CHECKING"; repaint() end
-  end)
+  end
+  local actions=providers.actions(r)
+  if shortcut then
+    if actions[3] then choose(actions[3]) else notify("CHECK_STATUS_OR_PROFILE") end
+  else vim.ui.select(actions,{prompt=r.id},choose) end
 end
 
 local function current_node()
@@ -199,10 +255,15 @@ local function read(resource, operation, values)
     limit = state.opts.limit or 20 })
   local request = vim.json.encode({ tool = operation, arguments = args, generation = resource.generation })
   if state.read_cancel then state.read_cancel() end
+  state.progress="Loading "..resource.resource.."…   x cancel"
+  repaint()
+  local serial=state.serial
   state.read_cancel = state.client:run({ "inspect", "read", "--env", bound.environment_id },
     { admissions = true, read = resource.kind ~= "main", main = resource.kind == "main",
       main_read = resource.kind == "main", stdin = request }, function(value, err)
-      state.read_cancel = nil
+      if serial~=state.serial then return end
+      state.read_cancel,state.progress=nil,nil
+      repaint()
       if err then notify(err); return end
       if value.status == "PASS" and (value.connection_id ~= bound.connection_id
         or value.environment_id ~= bound.environment_id or value.generation ~= bound.generation) then
@@ -311,21 +372,55 @@ local function psql(name, resource)
   vim.cmd("startinsert")
 end
 
-local function resource_actions(resource)
-  state.selected = resource
-  local actions = ACTIONS[resource.engine] or {}
-  if main_postgres(resource) then
-    actions = { { "psql · Read Only", "psql" }, actions[1], actions[2], actions[3] }
+local function resource_actions(resource, shortcut)
+  local serial = state.serial
+  local actions = {}
+  local online = resource.state == "RUNNING" and resource.generation
+    and not resource.access_status:match("^BLOCKED")
+  if main_postgres(resource) then actions[1] = { "t  Open psql · Read Only", "psql" } end
+  if online then
+    local sql = resource.engine == "postgres" or resource.engine == "clickhouse"
+    for index, item in ipairs(ACTIONS[resource.engine] or {}) do
+      if not sql or resource.kind ~= "main" or index <= 3 then table.insert(actions, item) end
+    end
+    if sql and resource.kind == "worktree" and state.opts.dadbod and vim.fn.exists(":DB")==2
+      and state.opts.admissions and state.opts.access_file and state.opts.approval_sha256
+      and resource.access_status=="PENDING_EXACT_CONTAINER_BINDING" then
+      table.insert(actions, {"b  Browse with Dadbod","dadbod"})
+    end
+    if resource.kind=="worktree" and resource.service and state.opts.log_policy
+      and state.opts.log_policy_sha256 and state.opts.admissions then
+      table.insert(actions, {"l  Structured logs","logs"})
+    end
+    if sql and state.opts.dbeaver_state_dir then
+      table.insert(actions, {"d  Link DBeaver project","dbeaver"})
+    end
+  end
+  table.insert(actions, {"i  Connection information","info"})
+  table.insert(actions, {"r  Refresh","refresh"})
+  local function choose(action)
+    if not action or serial ~= state.serial then return end
+    local op=action[2]
+    if op=="info" then info({kind="resource",resource=resource}); return end
+    if op=="refresh" then M.refresh(); return end
+    if op=="psql" then psql(resource.resource, resource); return end
+    if op=="logs" then M.logs(resource); return end
+    if op=="dadbod" then M.dadbod(); return end
+    if op=="dbeaver" then M.dbeaver(); return end
+    if op=="query" then query_editor(resource); return end
+    prompt_fields(action[3], 1, {}, function(args)
+      if serial == state.serial then read(resource, op, args) end
+    end)
+  end
+  if shortcut then
+    for _, action in ipairs(actions) do if action[2]==shortcut then choose(action); return end end
+    notify("ACTION_UNAVAILABLE")
+    return
   end
   vim.ui.select(actions, {
     prompt = resource.environment_id .. " / " .. resource.resource,
     format_item = function(action) return action[1] end,
-  }, function(action)
-    if not action then return end
-    if action[2] == "psql" then psql(resource.resource, resource); return end
-    if action[2] == "query" then query_editor(resource); return end
-    prompt_fields(action[3], 1, {}, function(args) read(resource, action[2], args) end)
-  end)
+  }, choose)
 end
 
 function M.open()
@@ -343,6 +438,8 @@ function M.open()
   vim.wo.wrap = false
   vim.wo.number = false
   vim.wo.relativenumber = false
+  vim.wo.cursorline = true
+  vim.wo.signcolumn = "no"
   local function map(key, fn) vim.keymap.set("n", key, fn, { buffer = buf, silent = true }) end
   local function toggle(fold)
     local node = current_node()
@@ -359,7 +456,22 @@ function M.open()
   end
   map("<CR>", function() toggle(nil) end)
   map("h", function() toggle(true) end)
-  map("l", function() toggle(false) end)
+  map("l", function()
+    local node=current_node()
+    if node and node.kind=="resource" then resource_actions(node.resource,"logs")
+    else toggle(false) end
+  end)
+  map("i", function() local node=current_node(); if node then info(node) end end)
+  map("x", function() M.cancel(true) end)
+  for key, op in pairs({t="psql",b="dadbod",d="dbeaver",o="browser"}) do
+    map(key, function()
+      local node=current_node()
+      if not node then return end
+      if node.kind=="resource" then resource_actions(node.resource,op)
+      elseif node.kind=="external" and (key=="t" or key=="o")
+        and ((key=="o") == (node.target.spec.client=="browser")) then provider_menu(node.target,true) end
+    end)
+  end
   map("r", M.refresh)
   map("q", function() vim.cmd("close") end)
   repaint()
@@ -398,11 +510,11 @@ local function choose_service(callback)
   end)
 end
 
-function M.logs()
+function M.logs(target)
   if not state.opts.log_policy or not state.opts.log_policy_sha256 then
     notify("SERVICE_LOG_REDACTION_POLICY_REQUIRED"); return
   end
-  choose_service(function(id, service)
+  local function fetch(id, service)
     state.client:run({ "service", "logs", service, "--env", id,
       "--log-policy", state.opts.log_policy, "--log-policy-sha256", state.opts.log_policy_sha256 },
       { admissions = true }, function(value, err)
@@ -413,7 +525,10 @@ function M.logs()
         show({ environment_id = id, resource = service, operation = "structured-logs",
           local_only = true }, value)
       end)
-  end)
+  end
+  if target and target.kind=="worktree" and target.service then
+    fetch(target.environment_id,target.service)
+  else choose_service(fetch) end
 end
 
 function M.service_health()
@@ -585,11 +700,19 @@ function M.develop(opts)
   codex_action("develop", count)
 end
 
-function M.cancel()
-  if state.codex_cancel then state.codex_cancel(); state.codex_cancel = nil end
+function M.cancel(explorer_only)
+  if explorer_only ~= true and state.codex_cancel then state.codex_cancel(); state.codex_cancel = nil end
   if state.cancel then state.cancel(); state.cancel = nil end
   if state.read_cancel then state.read_cancel(); state.read_cancel = nil end
   state.serial = state.serial + 1
+  for _,r in ipairs(state.external or {}) do
+    if r.busy then
+      if r.cancel then r.cancel() end
+      r.cancel,r.busy,r.status=nil,false,"UNCHECKED"
+    end
+  end
+  state.loading,state.progress=false,nil
+  repaint()
 end
 
 function M.statusline()
@@ -683,9 +806,11 @@ function M.setup(opts)
   state.opts, state.client = opts, client_module.new(opts)
   vim.api.nvim_create_user_command("InfraValidate", function()
     local external, dit, errors = discover()
-    if #errors > 0 then error(table.concat(errors, "\n"), 0) end
-    print(("Infrastructure config OK | DIT: %s | other services: %d"):format(
-      dit.name or (next(dit) and "default" or "off"), #(external or {})))
+    local lines={"DIT: "..(dit.name or (next(dit) and "default" or "off")),
+      "Other services: "..#(external or {}),"","Configuration only. Connections were not tested."}
+    for _,root in ipairs(state.opts.project_roots or {}) do lines[#lines+1]=root.."/.infra.yaml" end
+    vim.list_extend(lines,errors)
+    panel(#errors==0 and "Infrastructure config OK" or "Infrastructure config errors",lines)
   end, {force=true})
   local commands = {
     InfraOpen = M.open, InfraRefresh = M.refresh, InfraEnv = M.environment,

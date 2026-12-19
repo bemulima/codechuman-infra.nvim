@@ -86,10 +86,15 @@ check(db,"INVALID_PROFILE")
 local ui = require("lw_infra")
 ui.setup({project_roots={base.."compose"}})
 vim.cmd("InfraValidate")
+assert(vim.api.nvim_buf_get_lines(0,0,1,false)[1]=="Infrastructure config OK")
+vim.cmd("close")
 local n=#calls
 ui.open()
 assert(#calls==n)
-assert(table.concat(vim.api.nvim_buf_get_lines(0,0,-1,false)," "):find("library/local/catalog",1,true))
+local tree = table.concat(vim.api.nvim_buf_get_lines(0,0,-1,false)," ")
+for _,label in ipairs({"Library","local","PostgreSQL (1)","catalog","Tools (1)","mail"}) do
+  assert(tree:find(label,1,true),tree)
+end
 vim.system=old
 print("Provider fixtures PASS")
 vim.cmd("qa!")

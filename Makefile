@@ -2,3 +2,4 @@
 test:
 	NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -l tests/headless.lua
 	NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -l tests/providers.lua
+	NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -l tests/explorer.lua

@@ -15,9 +15,9 @@ local lines, nodes = view.tree(resources, nil, {})
 local groups = 0
 for _, node in pairs(nodes) do if node.kind == "resource" then groups = groups + 1 end end
 assert(groups == 2)
-assert(table.concat(lines, "\n"):find(e1, 1, true))
+assert(table.concat(lines, "\n"):find("TEST / fixture", 1, true))
 local filtered = view.tree(resources, e2, {})
-assert(not table.concat(filtered, "\n"):find(e1, 1, true))
+assert(not table.concat(filtered, "\n"):find("aaaaaa", 1, true))
 local invalid = row(e1, "a")
 invalid.resource = "bad\nname"
 assert(view.resources({ schema = "dit-registry.v1", resources = { invalid } }) == nil)

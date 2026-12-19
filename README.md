@@ -25,7 +25,7 @@ For development replace the GitHub string with
 `dir = "/absolute/path/codechuman-infra.nvim",`. Restart Neovim after changing the
 spec. Check `:echo exists(":InfraPsql")` (2) and `:InfraOpen`. Use Lazy update
 and restore to manage the plugin independently. The CLI must support the operations
-you select. The redesigned project tree is a separate milestone.
+you select.
 
 Run `make test` from this repository. Tests use synthetic resources and local
 stand-ins without Docker or Keychain.
@@ -131,3 +131,27 @@ For direct, ssh and kubernetes, omit project and container from YAML, and
 set the corresponding fields in the trusted Lua profile instead of context:
 `host` and `port`, `alias`, or `context`, `namespace` and `service`.
 Do not reuse DIT targets through a second profile.
+
+## Explorer controls
+
+Run `:InfraValidate` to see the loaded files or validation errors in a floating
+window. Close it with q or Esc. Run `:InfraOpen` for the project → environment →
+group → service tree. TEST uses the project slug when the registry has no
+recognisable epic key. The short suffix disambiguates similar worktrees.
+
+| Key | Action |
+| --- | --- |
+| Enter | Toggle a group or show service actions |
+| h / l | Collapse / expand a group |
+| i | Inspect the selected service, current state and access reason |
+| t | MAIN PostgreSQL terminal or configured external terminal |
+| b / d | Configured worktree Dadbod / managed DBeaver project |
+| l on a service | Worktree logs with approved redaction policy |
+| o | Configured external browser opener |
+| r / x | Refresh / cancel pending Explorer requests |
+| q | Close the pane |
+
+A running container does not establish read access. The 'check on open' label
+means DIT checks the selected resource at request time. Blocked rows retain
+information and refresh actions. Empty table metadata only describes what the
+current role can see. No additional privileges are granted by the UI.
