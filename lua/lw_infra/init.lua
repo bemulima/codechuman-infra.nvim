@@ -1,0 +1,666 @@
+-- DIT-10: local developer explorer; no Student client dependencies.
+local client_module = require("lw_infra.client")
+local view = require("lw_infra.view")
+local M = {}
+local state = { resources = {}, collapsed = {}, nodes = {}, serial = 0 }
+local ACTIONS = {
+  postgres = {
+    { "Tables", "database_tables" }, { "Schema", "database_schema" },
+    { "Describe table", "database_describe", { "table" } },
+    { "Preview columns", "database_preview", { "table", "columns" } },
+    { "Migration status", "database_migrations", { "table", "style" } },
+    { "SQL query", "query" },
+  },
+  clickhouse = {
+    { "Tables", "database_tables" }, { "Schema", "database_schema" },
+    { "Describe table", "database_describe", { "table" } },
+    { "Preview columns", "database_preview", { "table", "columns" } },
+    { "SQL query", "query" },
+  },
+  manticore = {
+    { "Indexes", "search_indexes" }, { "Describe index", "search_describe", { "index" } },
+    { "Search", "search_query", { "index", "query" } },
+  },
+  tarantool = {
+    { "Spaces", "tarantool_spaces" }, { "Describe space", "tarantool_describe", { "space" } },
+    { "Select tuples", "tarantool_select", { "space" } },
+  },
+  nats = {
+    { "Streams", "nats_streams" }, { "Stream info", "nats_stream_info", { "stream" } },
+    { "Consumers", "nats_consumers", { "stream" } },
+    { "Consumer info", "nats_consumer_info", { "stream", "consumer" } },
+    { "Message metadata", "nats_messages", { "stream", "sequence" } },
+  },
+  minio = {
+    { "Buckets", "storage_buckets" }, { "Object metadata", "storage_objects", { "bucket", "prefix" } },
+  },
+  mailpit = { { "Message metadata", "mail_messages" } },
+  redis = { { "SCAN keys", "redis_scan", { "prefix", "cursor" } },
+            { "GET", "redis_get", { "key" } } },
+}
+
+local function notify(code)
+  vim.notify("DIT: " .. code, vim.log.levels.WARN)
+end
+local function safe_code(value)
+  local code = value and value.code
+  if type(code) == "string" and #code <= 96 and code:match("^[A-Z0-9_]+$") then return code end
+  return "LOCAL_OPERATION_BLOCKED"
+end
+local function valid(buf) return buf and vim.api.nvim_buf_is_valid(buf) end
+local function context(resource, op)
+  return { environment_id = resource.environment_id, connection_id = resource.connection_id,
+    generation = resource.generation, engine = resource.engine, resource = resource.resource,
+    operation = op, local_only = true }
+end
+
+local function show(context_value, value)
+  local buf = view.scratch("result", context_value, view.result_lines(context_value, value), false)
+  vim.cmd("botright new")
+  vim.api.nvim_win_set_buf(0, buf)
+  vim.wo.statusline = " DIT | " .. context_value.environment_id .. " | READ ONLY "
+  vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = buf, silent = true })
+  return buf
+end
+
+local function repaint()
+  if not valid(state.buf) then return end
+  local lines, nodes = view.tree(state.resources, state.filter, state.collapsed)
+  state.nodes = nodes
+  vim.bo[state.buf].modifiable = true
+  vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
+  vim.bo[state.buf].modifiable = false
+end
+
+function M.refresh()
+  if state.cancel then state.cancel() end
+  state.serial = state.serial + 1
+  local serial = state.serial
+  state.cancel = state.client:run({ "registry", "list" }, { admissions = true, main = true }, function(value, err)
+    if serial ~= state.serial then return end
+    state.cancel = nil
+    if err then notify(err); return end
+    local resources, parse_error = view.resources(value)
+    if not resources then notify(parse_error); return end
+    state.resources = resources
+    if state.filter then
+      local exists = false
+      for _, r in ipairs(resources) do if r.environment_id == state.filter then exists = true end end
+      if not exists then state.filter = nil end
+    end
+    repaint()
+  end)
+end
+
+local function current_node()
+  if vim.api.nvim_get_current_buf() ~= state.buf then return nil end
+  return state.nodes[vim.api.nvim_win_get_cursor(0)[1]]
+end
+
+local function choose_resource(predicate, callback)
+  local node = current_node()
+  if node and node.kind == "resource" and predicate(node.resource) then
+    callback(node.resource); return
+  end
+  local rows = {}
+  for _, r in ipairs(state.resources) do
+    if (not state.filter or r.environment_id == state.filter) and predicate(r) then
+      rows[#rows + 1] = r
+    end
+  end
+  vim.ui.select(rows, { prompt = "DIT resource (exact environment)",
+    format_item = function(r) return r.environment_id .. " | " .. r.engine .. "/" .. r.resource end },
+    function(row) if row then callback(row) end end)
+end
+
+local function choose_environment(callback, include_all)
+  local ids, seen = {}, {}
+  if include_all then ids[#ids + 1] = "ALL" end
+  for _, r in ipairs(state.resources) do
+    if not seen[r.environment_id] then
+      ids[#ids + 1] = r.environment_id; seen[r.environment_id] = true
+    end
+  end
+  vim.ui.select(ids, { prompt = "DIT environment" }, function(id)
+    if id then callback(id) end
+  end)
+end
+
+function M.environment()
+  choose_environment(function(id)
+    state.filter = id == "ALL" and nil or id
+    if id == "ALL" then state.filter = nil end
+    repaint()
+  end, true)
+end
+
+local function read(resource, operation, values)
+  if not resource.generation or resource.state ~= "RUNNING"
+    or not (resource.access_status == "PENDING_EXACT_CONTAINER_BINDING"
+      or resource.access_status == "PENDING_READONLY_BINDING"
+      or resource.access_status == "PENDING_MAIN_READONLY_BINDING") then
+    show(context(resource, operation), { status = "BLOCKED", code = resource.access_status })
+    return
+  end
+  local bound = context(resource, operation)
+  local args = vim.tbl_extend("force", values or {}, { resource = resource.connection_id,
+    limit = state.opts.limit or 20 })
+  local request = vim.json.encode({ tool = operation, arguments = args, generation = resource.generation })
+  if state.read_cancel then state.read_cancel() end
+  state.read_cancel = state.client:run({ "inspect", "read", "--env", bound.environment_id },
+    { admissions = true, read = resource.kind ~= "main", main = resource.kind == "main",
+      main_read = resource.kind == "main", stdin = request }, function(value, err)
+      state.read_cancel = nil
+      if err then notify(err); return end
+      if value.status == "PASS" and (value.connection_id ~= bound.connection_id
+        or value.environment_id ~= bound.environment_id or value.generation ~= bound.generation) then
+        notify("LOCAL_RECEIPT_IDENTITY_DRIFT"); return
+      end
+      show(bound, value.status == "BLOCKED"
+        and { status = "BLOCKED", code = safe_code(value) } or value)
+    end)
+end
+
+function M.run_query()
+  local buf = vim.api.nvim_get_current_buf()
+  local ok, bound = pcall(vim.api.nvim_buf_get_var, buf, "lw_infra_context")
+  if not ok or bound.operation ~= "sql-editor" then notify("SQL_EDITOR_REQUIRED"); return end
+  local selected
+  for _, r in ipairs(state.resources) do
+    if r.connection_id == bound.connection_id and r.environment_id == bound.environment_id
+      and r.generation == bound.generation then selected = r; break end
+  end
+  if not selected then notify("INSPECT_STALE_SELECTION_REFRESH_REQUIRED"); return end
+  local sql = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+  if #sql == 0 or #sql > 4096 or sql:find("[\r\n]") then notify("SINGLE_LINE_SQL_REQUIRED"); return end
+  read(selected, "database_query", { sql = sql })
+end
+
+local function query_editor(resource)
+  local buf = view.scratch("query", context(resource, "sql-editor"), { "" }, true)
+  vim.bo[buf].filetype = "sql"
+  vim.cmd("botright new")
+  vim.api.nvim_win_set_buf(0, buf)
+  vim.wo.statusline = " DIT | " .. resource.environment_id .. " | SQL READ ONLY "
+  vim.keymap.set("n", "<C-CR>", M.run_query, { buffer = buf, silent = true, desc = "Run DIT SQL" })
+  vim.keymap.set("n", "<leader>iq", M.run_query, { buffer = buf, silent = true })
+  return buf
+end
+
+local function prompt_fields(fields, index, values, callback)
+  if not fields or index > #fields then callback(values); return end
+  local field = fields[index]
+  vim.ui.input({ prompt = "DIT " .. field .. ": " }, function(input)
+    if input == nil then return end
+    if field == "sequence" or field == "cursor" then
+      -- Lua numbers cannot represent all uint64 values. Reject inexact integers.
+      local number = tonumber(input)
+      if not number or number < 0 or number > 9007199254740991 or number % 1 ~= 0 then
+        notify("INTEGER_REQUIRED"); return
+      end
+      input = number
+    elseif field == "columns" then
+      input = vim.split(input, ",", { plain = true, trimempty = true })
+    end
+    values[field] = input
+    prompt_fields(fields, index + 1, values, callback)
+  end)
+end
+
+local function main_postgres(r)
+  return r.kind == "main" and r.environment_id == "main" and r.engine == "postgres"
+    and r.state == "RUNNING" and r.access_status == "PENDING_MAIN_READONLY_BINDING" and r.generation ~= nil
+end
+
+local function psql(name, resource)
+  if resource and not main_postgres(resource) then notify("PSQL_MAIN_REQUIRED"); return end
+  if not name:match("^[a-z][a-z0-9_-]*$") or #name > 63 then notify("INVALID_RESOURCE"); return end
+  local argv = { state.client.path, "psql", resource and resource.connection_id or name }
+  if resource then vim.list_extend(argv, { "--generation", resource.generation }) end
+  vim.cmd("botright 16new")
+  local buf = vim.api.nvim_get_current_buf()
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].modeline = false
+  vim.b[buf].dit_local_only = true
+  vim.b[buf].lw_infra_context = { environment_id = "main", resource = name, operation = "psql", local_only = true }
+  vim.wo.statusline = " MAIN / " .. name .. " | psql | READ ONLY | local "
+  local env = {}
+  for _, key in ipairs({ "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TERM" }) do
+    if vim.env[key] then env[key] = vim.env[key] end
+  end
+  local win = vim.api.nvim_get_current_win()
+  vim.api.nvim_create_autocmd("TermClose", {
+    buffer = buf, once = true,
+    callback = function()
+      if vim.v.event.status ~= 0 then return end
+      vim.schedule(function()
+        if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
+          if #vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win)) == 1 then
+            vim.api.nvim_buf_delete(buf, { force = true })
+          else
+            vim.api.nvim_win_close(win, true)
+          end
+        end
+      end)
+    end,
+  })
+  local id = vim.fn.jobstart(argv, { term = true, clear_env = true, env = env })
+  if id <= 0 then notify("PSQL_START_FAILED"); return end
+  for _, key in ipairs({ "h", "j", "k", "l" }) do
+    vim.keymap.set("t", "<C-" .. key .. ">", [[<C-\><C-n><C-w>]] .. key, { buffer = buf, silent = true })
+  end
+  vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = buf, silent = true })
+  vim.cmd("startinsert")
+end
+
+local function resource_actions(resource)
+  state.selected = resource
+  local actions = ACTIONS[resource.engine] or {}
+  if main_postgres(resource) then
+    actions = { { "psql · Read Only", "psql" }, actions[1], actions[2], actions[3] }
+  end
+  vim.ui.select(actions, {
+    prompt = resource.environment_id .. " / " .. resource.resource,
+    format_item = function(action) return action[1] end,
+  }, function(action)
+    if not action then return end
+    if action[2] == "psql" then psql(resource.resource, resource); return end
+    if action[2] == "query" then query_editor(resource); return end
+    prompt_fields(action[3], 1, {}, function(args) read(resource, action[2], args) end)
+  end)
+end
+
+function M.open()
+  if valid(state.buf) then
+    for _, win in ipairs(vim.fn.win_findbuf(state.buf)) do
+      if vim.api.nvim_win_is_valid(win) then vim.api.nvim_set_current_win(win); return end
+    end
+  end
+  local buf = view.scratch("explorer", { environment_id = "ALL", operation = "explorer",
+    local_only = true }, { "Loading registry..." }, false)
+  state.buf = buf
+  vim.cmd("topleft vertical new")
+  vim.api.nvim_win_set_buf(0, buf)
+  vim.api.nvim_win_set_width(0, state.opts.width or 52)
+  vim.wo.wrap = false
+  vim.wo.number = false
+  vim.wo.relativenumber = false
+  local function map(key, fn) vim.keymap.set("n", key, fn, { buffer = buf, silent = true }) end
+  local function toggle(fold)
+    local node = current_node()
+    if not node then return end
+    if node.kind == "resource" then
+      if fold == nil then resource_actions(node.resource) end
+    else
+      if fold == nil then state.collapsed[node.key] = not state.collapsed[node.key]
+      else state.collapsed[node.key] = fold end
+      repaint()
+    end
+  end
+  map("<CR>", function() toggle(nil) end)
+  map("h", function() toggle(true) end)
+  map("l", function() toggle(false) end)
+  map("r", M.refresh)
+  map("q", function() vim.cmd("close") end)
+  repaint()
+  M.refresh()
+end
+
+function M.database()
+  choose_resource(function(r) return r.engine == "postgres" or r.engine == "clickhouse" end,
+    resource_actions)
+end
+function M.query()
+  choose_resource(function(r) return r.engine == "postgres" or r.engine == "clickhouse" end,
+    query_editor)
+end
+function M.nats() choose_resource(function(r) return r.engine == "nats" end, resource_actions) end
+function M.storage() choose_resource(function(r) return r.engine == "minio" end, resource_actions) end
+
+function M.health()
+  choose_environment(function(id)
+    state.client:run({ "service", "list", "--env", id }, { admissions = true, main = id == "main" }, function(value, err)
+      if err then notify(err); return end
+      if value.environment_id and value.environment_id ~= id then notify("LOCAL_RECEIPT_IDENTITY_DRIFT"); return end
+      show({ environment_id = id, operation = "service-list", local_only = true }, value)
+    end)
+  end)
+end
+local function choose_service(callback)
+  choose_environment(function(id)
+    state.client:run({ "service", "list", "--env", id }, { admissions = true, main = id == "main" }, function(value, err)
+      if err then notify(err); return end
+      if value.environment_id ~= id or value.status ~= "PASS" then notify(safe_code(value)); return end
+      vim.ui.select(value.services or {}, { prompt = "DIT service | " .. id,
+        format_item = function(s) return s.service .. " [" .. s.state .. "]" end },
+        function(service) if service then callback(id, service.service) end end)
+    end)
+  end)
+end
+
+function M.logs()
+  if not state.opts.log_policy or not state.opts.log_policy_sha256 then
+    notify("SERVICE_LOG_REDACTION_POLICY_REQUIRED"); return
+  end
+  choose_service(function(id, service)
+    state.client:run({ "service", "logs", service, "--env", id,
+      "--log-policy", state.opts.log_policy, "--log-policy-sha256", state.opts.log_policy_sha256 },
+      { admissions = true }, function(value, err)
+        if err then notify(err); return end
+        if value.status ~= "BLOCKED" and value.environment_id ~= id then
+          notify("LOCAL_RECEIPT_IDENTITY_DRIFT"); return
+        end
+        show({ environment_id = id, resource = service, operation = "structured-logs",
+          local_only = true }, value)
+      end)
+  end)
+end
+
+function M.service_health()
+  choose_service(function(id, service)
+    state.client:run({ "service", "health", service, "--env", id },
+      { admissions = true, main = id == "main" }, function(value, err)
+        if err then notify(err); return end
+        if value.status ~= "BLOCKED" and value.environment_id ~= id then
+          notify("LOCAL_RECEIPT_IDENTITY_DRIFT"); return
+        end
+        show({ environment_id = id, resource = service, operation = "container-healthcheck",
+          local_only = true }, value)
+      end)
+  end)
+end
+
+function M.readiness()
+  choose_resource(function(r) return r.generation ~= nil end,
+    function(resource)
+      state.client:run({ "service", "readiness", resource.connection_id, "--env", resource.environment_id },
+        { admissions = true, read = resource.kind ~= "main", main = resource.kind == "main",
+          main_read = resource.kind == "main" }, function(value, err)
+          if err then notify(err); return end
+          if value.status == "PASS" and (value.connection_id ~= resource.connection_id
+            or value.environment_id ~= resource.environment_id or value.generation ~= resource.generation) then
+            notify("LOCAL_RECEIPT_IDENTITY_DRIFT"); return
+          end
+          show(context(resource, "engine-readiness"), value)
+        end)
+    end)
+end
+function M.compare()
+  choose_resource(function(r) return r.engine == "postgres" or r.engine == "clickhouse" end,
+    function(left)
+      local right = {}
+      for _, r in ipairs(state.resources) do
+        if r.resource == left.resource and r.engine == left.engine
+          and r.environment_id ~= left.environment_id then right[#right + 1] = r end
+      end
+      vim.ui.select(right, { prompt = "Compare with exact environment",
+        format_item = function(r) return r.environment_id .. " | " .. r.resource end },
+        function(other)
+          if not other then return end
+          state.client:run({ "db", "diff", left.resource, "--from", left.environment_id,
+            "--to", other.environment_id, "--limit", "100" },
+            { admissions = true, read = true }, function(value, err)
+              if err then notify(err); return end
+              show({ environment_id = left.environment_id, compare_to = other.environment_id,
+                resource = left.resource, engine = left.engine, operation = "schema-diff",
+                local_only = true }, value)
+            end)
+        end)
+    end)
+end
+function M.dbeaver()
+  if not state.opts.dbeaver_state_dir then notify("DBEAVER_STATE_REQUIRED"); return end
+  vim.ui.select({ "Cancel", "Link managed DBeaver project" }, { prompt = "Open DBeaver?" },
+    function(choice)
+      if choice ~= "Link managed DBeaver project" then return end
+      state.client:run({ "dbeaver", "link", "--state-dir", state.opts.dbeaver_state_dir,
+        "--confirm-link" }, {}, function(value, err)
+          if err then notify(err); return end
+          if value.status ~= "PASS" then notify(safe_code(value)); return end
+          vim.notify("DIT: DBeaver launch requested; link not yet verified")
+        end)
+    end)
+end
+local function codex_action(mode, selected_lines)
+  if state.codex_cancel then notify("CODEX_BUSY"); return end
+  local buf = vim.api.nvim_get_current_buf()
+  local ok, bound = pcall(vim.api.nvim_buf_get_var, buf, "lw_infra_context")
+  local function start(resource, op)
+    if resource.environment_id == "main" or not resource.generation then
+      notify("CODEX_WORKTREE_REQUIRED"); return
+    end
+    if not state.opts.admissions or not state.opts.codex_launch_file
+      or not state.opts.codex_launch_sha256 then
+      notify("CODEX_LOCAL_LAUNCH_APPROVAL_REQUIRED"); return
+    end
+    vim.ui.input({ prompt = "Codex question (no secrets or personal data): " }, function(question)
+      if not question or question == "" or #question > 6000 then return end
+      -- Only the number of selected lines, never their contents or SQL text.
+      local request = vim.json.encode({
+        mode = mode, connection_id = resource.connection_id, generation = resource.generation,
+        operation = op, question = question, selected_lines = selected_lines or 0,
+      })
+      local target = context(resource, "codex-answer")
+      state.codex_cancel = state.client:run({ "codex", "preview", "--env", resource.environment_id },
+        { admissions = true, read = true, stdin = request }, function(plan, err)
+          state.codex_cancel = nil
+          if err then notify(err); return end
+          if plan.status ~= "PASS" then notify(safe_code(plan)); return end
+          if type(plan.prompt) ~= "string" or type(plan.confirmation_sha256) ~= "string"
+            or #plan.confirmation_sha256 ~= 64 or not plan.context
+            or plan.context.environment_id ~= resource.environment_id
+            or plan.context.connection_id ~= resource.connection_id
+            or plan.context.generation ~= resource.generation then
+            notify("CODEX_PREVIEW_INVALID"); return
+          end
+          local lines = {
+            "REVIEW EXACT PROMPT BEFORE SENDING",
+            "Mode: " .. plan.sandbox, "Worktree: " .. plan.worktree,
+            "Permission profile: " .. (plan.permission_profile or "unverified"),
+            "A fresh local sandbox canary and separate sign-in are required before launch.", "",
+          }
+          vim.list_extend(lines, vim.split(plan.prompt, "\n", { plain = true }))
+          local preview_buf = view.scratch("codex-preview", target, lines, false)
+          vim.cmd("botright new")
+          vim.api.nvim_win_set_buf(0, preview_buf)
+          vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = preview_buf, silent = true })
+          local submitted = false
+          -- Let the developer read the whole preview, then explicitly press <CR>.
+          vim.keymap.set("n", "<CR>", function()
+            if submitted or state.codex_cancel then return end
+            vim.ui.select({ "Cancel", mode == "develop" and "Send and allow source edits" or "Send read-only question" },
+              { prompt = "Send reviewed prompt to Codex?" }, function(choice)
+                if not choice or choice == "Cancel" or submitted or state.codex_cancel then return end
+                submitted = true
+                state.codex_cancel = state.client:run({
+                  "codex", "ask", "--env", resource.environment_id,
+                  "--confirm-sha256", plan.confirmation_sha256,
+                  "--launch-file", state.opts.codex_launch_file,
+                  "--launch-sha256", state.opts.codex_launch_sha256,
+                }, { admissions = true, read = true, stdin = request, timeout_ms = 420000 },
+                function(value, failure)
+                  state.codex_cancel = nil
+                  if failure then notify(failure); return end
+                  if value.status ~= "PASS" then notify(safe_code(value)); return end
+                  if not value.context or value.context.environment_id ~= target.environment_id
+                    or value.context.connection_id ~= target.connection_id
+                    or value.confirmation_sha256 ~= plan.confirmation_sha256
+                    or type(value.answer) ~= "string" then notify("CODEX_ANSWER_INVALID"); return end
+                  local answer = { "CODEX | " .. mode .. " | " .. target.environment_id,
+                    "Agent report, not a verified test receipt.", "" }
+                  for _, line in ipairs(vim.split(value.answer, "\n", { plain = true })) do
+                    answer[#answer + 1] = line:gsub("[%c]", "?")
+                  end
+                  local result = view.scratch("codex-answer", target, answer, false)
+                  vim.cmd("botright new")
+                  vim.api.nvim_win_set_buf(0, result)
+                  vim.bo[result].filetype = "markdown"
+                  vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = result, silent = true })
+                end)
+              end)
+          end, { buffer = preview_buf, silent = true, desc = "Confirm Codex prompt" })
+          vim.notify("DIT: review preview, press Enter to send, q to cancel")
+        end)
+    end)
+  end
+  if ok and type(bound) == "table" and bound.connection_id then
+    for _, r in ipairs(state.resources) do
+      if r.connection_id == bound.connection_id and r.environment_id == bound.environment_id
+        and r.generation == bound.generation then start(r, bound.operation); return end
+    end
+    notify("INSPECT_STALE_SELECTION_REFRESH_REQUIRED")
+    return
+  end
+  choose_resource(function(r) return r.kind == "worktree" and r.generation ~= nil end,
+    function(resource) start(resource, "resource") end)
+end
+
+function M.ask(opts)
+  local count = opts and opts.range and opts.range > 0 and opts.line2 - opts.line1 + 1 or 0
+  codex_action("ask", count)
+end
+
+function M.develop(opts)
+  local count = opts and opts.range and opts.range > 0 and opts.line2 - opts.line1 + 1 or 0
+  codex_action("develop", count)
+end
+
+function M.cancel()
+  if state.codex_cancel then state.codex_cancel(); state.codex_cancel = nil end
+  if state.cancel then state.cancel(); state.cancel = nil end
+  if state.read_cancel then state.read_cancel(); state.read_cancel = nil end
+  state.serial = state.serial + 1
+end
+
+function M.statusline()
+  local ok, value = pcall(vim.api.nvim_buf_get_var, 0, "lw_infra_context")
+  return ok and ("DIT " .. value.environment_id .. " | RO") or ""
+end
+
+-- Dadbod has its own temporary query/result files. Keep this explicit adapter
+-- on admitted synthetic fixtures until a separate ordinary-data storage review.
+function M.dadbod_url(url)
+  local env, cid, gen
+  if type(url) == "string" then
+    env, cid, gen = url:match("^dit://(wt%-[0-9a-f]+)/(dit%-[0-9a-f]+)/([0-9a-f]+)$")
+  end
+  assert(env and #env == 35 and #cid == 36 and #gen == 64, "DIT_DADBOD_URL_INVALID")
+  return url, env, cid, gen
+end
+
+function M.dadbod_argv(values)
+  assert(state.opts.dadbod == true and state.opts.admissions and state.opts.access_file
+    and state.opts.approval_sha256, "DIT_DADBOD_EXPLICIT_SETUP_REQUIRED")
+  local _, env, cid, gen = M.dadbod_url(values[1])
+  local action = values[2]
+  assert(action == "read" or action == "tables", "DIT_DADBOD_ACTION_INVALID")
+  local selected = false
+  for _, r in ipairs(state.resources) do
+    if r.environment_id == env and r.connection_id == cid and r.generation == gen
+      and r.kind == "worktree" and r.state == "RUNNING"
+      and r.access_status == "PENDING_EXACT_CONTAINER_BINDING"
+      and (r.engine == "postgres" or r.engine == "clickhouse") then selected = true; break end
+  end
+  assert(selected, "DIT_DADBOD_STALE_SELECTION_REFRESH_REQUIRED")
+  -- No password, DSN, SQL, shell expression or mutable default environment.
+  return { state.client.path, "dadbod", action, "--env", env, "--resource", cid,
+    "--generation", gen, "--admissions", state.opts.admissions,
+    "--access-file", state.opts.access_file, "--approval-sha256", state.opts.approval_sha256 }
+end
+
+local function register_dadbod()
+  if vim.g.db_adapter_dit ~= nil and vim.g.db_adapter_dit ~= "LwInfraDit_" then
+    notify("DIT_DADBOD_ADAPTER_CONFLICT"); return false
+  end
+  vim.cmd([[
+function! LwInfraDit_canonicalize(url) abort
+  return luaeval("({require('lw_infra').dadbod_url(_A)})[1]", a:url)
+endfunction
+function! LwInfraDit_filter(url) abort
+  return luaeval("require('lw_infra').dadbod_argv(_A)", [a:url, 'read'])
+endfunction
+function! LwInfraDit_tables(url) abort
+  return db#systemlist(luaeval("require('lw_infra').dadbod_argv(_A)", [a:url, 'tables']))
+endfunction
+]])
+  vim.g.db_adapter_dit = "LwInfraDit_"
+  return true
+end
+
+function M.dadbod()
+  if state.opts.dadbod ~= true or vim.fn.exists(":DB") ~= 2 then
+    notify("DIT_DADBOD_EXPLICIT_SETUP_REQUIRED"); return
+  end
+  if not register_dadbod() then return end
+  choose_resource(function(r) return r.kind == "worktree" and r.generation ~= nil
+      and r.state == "RUNNING" and r.access_status == "PENDING_EXACT_CONTAINER_BINDING"
+      and (r.engine == "postgres" or r.engine == "clickhouse") end,
+    function(resource)
+      local url = "dit://" .. resource.environment_id .. "/" .. resource.connection_id
+        .. "/" .. resource.generation
+      local buf = query_editor(resource)
+      vim.b[buf].db = url
+      vim.w.db = url
+      vim.notify("DIT Dadbod: synthetic read-only query via :DB; refresh after generation change")
+    end)
+end
+
+local function codex_terminal()
+  local executable = vim.fn.exepath("codex")
+  if executable == "" then notify("CODEX_NOT_FOUND"); return end
+  local cwd = vim.fn.getcwd()
+  vim.cmd("botright new")
+  if vim.fn.jobstart({ executable, "--sandbox", "read-only" }, { term = true, cwd = cwd }) > 0 then
+    vim.cmd("startinsert")
+  else
+    notify("CODEX_START_FAILED")
+  end
+end
+
+function M.setup(opts)
+  opts = opts or {}
+  assert(vim.fn.has("nvim-0.10") == 1, "lw-infra requires Neovim 0.10+")
+  state.opts, state.client = opts, client_module.new(opts)
+  local commands = {
+    InfraOpen = M.open, InfraRefresh = M.refresh, InfraEnv = M.environment,
+    InfraDatabase = M.database, InfraQuery = M.query, InfraRun = M.run_query,
+    InfraNats = M.nats, InfraStorage = M.storage, InfraHealth = M.health,
+    InfraLogs = M.logs, InfraCompare = M.compare, InfraDBeaver = M.dbeaver,
+    InfraServiceHealth = M.service_health, InfraReadiness = M.readiness,
+    InfraDadbod = M.dadbod,
+    InfraCancel = M.cancel,
+  }
+  for name, fn in pairs(commands) do
+    vim.api.nvim_create_user_command(name, fn, { force = true })
+  end
+  vim.api.nvim_create_user_command("InfraAsk", M.ask, { force = true, range = true })
+  vim.api.nvim_create_user_command("InfraDevelop", M.develop, { force = true, range = true })
+  vim.api.nvim_create_user_command("InfraPsql", function(command)
+    if command.args ~= "" then psql(command.args); return end
+    choose_resource(main_postgres, function(r) psql(r.resource, r) end)
+  end, { force = true, nargs = "?" })
+  vim.api.nvim_create_user_command("InfraCodex", codex_terminal, { force = true })
+  if opts.mappings then
+    local prefix = opts.codex_prefix
+    if prefix == nil then prefix = "c" end
+    if prefix then
+      assert(type(prefix) == "string" and prefix:match("^[a-zA-Z]$"), "invalid codex_prefix")
+      local group = "<leader>" .. prefix
+      if prefix ~= "i" and vim.fn.mapcheck(group, "n") == "" then
+        vim.keymap.set("n", group .. prefix, "<cmd>InfraCodex<CR>", { desc = "Codex CLI" })
+      end
+    end
+    for key, name in pairs({ i = "InfraOpen", r = "InfraRefresh", e = "InfraEnv",
+      d = "InfraDatabase", q = "InfraQuery", n = "InfraNats", s = "InfraStorage",
+      h = "InfraHealth", l = "InfraLogs", c = "InfraCompare", b = "InfraDBeaver",
+      a = "InfraAsk", w = "InfraDevelop" }) do
+      local lhs = "<leader>i" .. key
+      if vim.fn.maparg(lhs, "n") == "" then
+        vim.keymap.set("n", lhs, "<cmd>" .. name .. "<CR>", { desc = name })
+      end
+    end
+  end
+end
+
+return M
