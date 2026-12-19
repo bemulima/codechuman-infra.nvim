@@ -1,0 +1,646 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Codechuman Infrastructure v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+    },
+    "environments": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "const": "dit"
+              },
+              "registry": {
+                "enum": [
+                  "main",
+                  "worktrees"
+                ]
+              }
+            },
+            "required": [
+              "provider",
+              "registry"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "const": "docker"
+              },
+              "services": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/container"
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "services"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "const": "docker-compose"
+              },
+              "services": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/container"
+                }
+              },
+              "project": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+                "not": {
+                  "const": "learning-workspace-local"
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "services",
+              "project"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "const": "direct"
+              },
+              "services": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/remote"
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "services"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "const": "ssh"
+              },
+              "services": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/remote"
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "services"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "provider": {
+                "const": "kubernetes"
+              },
+              "services": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/remote"
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "services"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "name",
+    "environments"
+  ],
+  "$defs": {
+    "container": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "postgres",
+            "clickhouse",
+            "tarantool",
+            "mailpit",
+            "minio",
+            "nats",
+            "redis",
+            "mysql",
+            "grafana",
+            "rabbitmq",
+            "manticore"
+          ]
+        },
+        "database": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        },
+        "client": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        },
+        "container": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        }
+      },
+      "required": [
+        "type",
+        "container"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "postgres"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "psql"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "clickhouse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "clickhouse-client"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tarantool"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "tt"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mailpit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "browser"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "minio"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "mc",
+                  "browser"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "nats"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "nats"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "redis"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "redis-cli"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mysql"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "mysql"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "grafana"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "browser"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "rabbitmq"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "browser"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "manticore"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "mysql"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "remote": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "postgres",
+            "clickhouse",
+            "tarantool",
+            "mailpit",
+            "minio",
+            "nats",
+            "redis",
+            "mysql",
+            "grafana",
+            "rabbitmq",
+            "manticore"
+          ]
+        },
+        "database": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        },
+        "client": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "postgres"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "psql"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "clickhouse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "clickhouse-client"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tarantool"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "tt"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mailpit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "browser"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "minio"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "mc",
+                  "browser"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "nats"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "nats"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "redis"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "redis-cli"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mysql"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "mysql"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "grafana"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "browser"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "rabbitmq"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "browser"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "manticore"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "client": {
+                "enum": [
+                  "mysql"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

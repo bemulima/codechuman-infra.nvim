@@ -2,8 +2,7 @@
 
 The Infrastructure Explorer for Neovim 0.10+ and AstroNvim. This repository owns the tree,
 action menus, terminal windows and client integrations. The Lua API stays `lw_infra`.
-The separate codechuman.nvim student client is optional. The first provider is Learning
-Platform DIT. Install its managed CLI with `make dit-setup` or `make dit-update` in
+The separate codechuman.nvim student client is optional. The Learning Platform provider uses DIT. Other providers have no lw dependency. Install its managed CLI with `make dit-setup` or `make dit-update` in
 learning-platform-infrastructure. Credentials, Docker access and policy stay in DIT.
 
 ## lazy.nvim
@@ -26,7 +25,7 @@ For development replace the GitHub string with
 `dir = "/absolute/path/codechuman-infra.nvim",`. Restart Neovim after changing the
 spec. Check `:echo exists(":InfraPsql")` (2) and `:InfraOpen`. Use Lazy update
 and restore to manage the plugin independently. The CLI must support the operations
-you select. Project YAML, additional providers and the redesigned tree are future work.
+you select. The redesigned project tree is a separate milestone.
 
 Run `make test` from this repository. Tests use synthetic resources and local
 stand-ins without Docker or Keychain.
@@ -65,3 +64,70 @@ the menu. The registry status is checked again when opening the terminal.
 Try `\dt public.*` and `\d public.table_name`. Ctrl-H/J/K/L switches windows,
 `i` resumes input and `\q` exits and closes the split on success.
 Errors stay visible. Use Ctrl-\ then Ctrl-N and press `q` to close the split.
+
+## Project configuration v1
+
+Set `project_roots` in your trusted lazy.nvim opts to a list of absolute project
+directories. Each directory provides exactly one `.infra.yaml`. The plugin
+resolves and deduplicates roots, never scans unrelated repositories and rejects
+symlinked files. Omitting the option preserves the original DIT registry.
+An explicit list disables implicit discovery. A missing or invalid file produces
+a diagnostic, never fallback to another provider. Use `:InfraValidate` to check
+configuration offline and `:InfraRefresh` to reload it.
+
+```lua
+opts = {
+  project_roots = {
+    "/path/to/learning-platform-infrastructure",
+    "/path/to/library",
+  },
+  lw_path = vim.fn.expand("~/.local/dit/bin/lw"), -- only needed for DIT
+}
+```
+
+See [DIT](examples/learning-platform/.infra.yaml), [Compose](examples/compose/.infra.yaml)
+and the [editor schema](schema/infra-v1.json). The runtime supports a limited
+YAML subset of two-space block mappings, identifier keys, plain or quoted
+identifier values, comments and version 1. Limit 64 KiB. No lists, aliases,
+tags, commands, interpolations, credentials or URLs. Project names must be
+unique. The authoritative validator also checks duplicate keys and DIT scopes.
+
+| Provider | Selection | Check status |
+|---|---|---|
+| dit | registry main or worktrees | lw registry and existing admission checks |
+| docker-compose | project and exact service label in container | single matching container ID and state |
+| docker | exact container name | container ID and state |
+| direct | trusted IP literal and TCP port | TCP reachability only |
+| ssh | trusted SSH config alias | non-interactive authenticated true, strict host keys |
+| kubernetes | trusted context, namespace, service | Service UID, not pod readiness |
+
+Select an external row in `:InfraOpen` and press Enter for information or an
+explicit status probe. Opening the panel does not connect to remote hosts.
+Docker defaults to the current context. Only an exact matching trusted profile
+can supply an opener. After a successful check, Enter offers Open. The plugin
+rechecks identity before calling the profile. The callback owns client launch,
+credential handling and read-only policy. No DIT grants are passed. Remote
+checks do not establish database permissions or create tunnels.
+
+Example for the Compose file above, inside opts (replace the absolute filename).
+The callback uses a separately provisioned read-only libpq service. Database
+roles must enforce read-only access. The YAML database and client are descriptive.
+
+```lua
+connections = {
+  ["library/local/catalog"] = {
+    file = "/path/to/library/.infra.yaml", type = "postgres",
+    provider = "docker-compose", context = "desktop-linux",
+    open = function(container_id, service_id)
+      vim.cmd("botright new")
+      vim.fn.jobstart({"psql", "-X", "-w", "service=library_ro"}, {term=true})
+      vim.cmd("startinsert")
+    end,
+  },
+}
+```
+
+For direct, ssh and kubernetes, omit project and container from YAML, and
+set the corresponding fields in the trusted Lua profile instead of context:
+`host` and `port`, `alias`, or `context`, `namespace` and `service`.
+Do not reuse DIT targets through a second profile.

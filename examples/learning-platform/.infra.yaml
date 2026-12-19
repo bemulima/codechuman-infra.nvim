@@ -1,0 +1,9 @@
+version: 1
+name: learning-platform
+environments:
+  main:
+    provider: dit
+    registry: main
+  test:
+    provider: dit
+    registry: worktrees

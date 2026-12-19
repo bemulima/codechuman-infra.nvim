@@ -7,6 +7,9 @@ end
 
 function M.new(opts)
   local path = opts.lw_path or vim.fn.exepath("lw")
+  if path == "" and opts.project_roots then
+    return {opts=opts, run=function(_, _, _, callback) callback(nil, "LW_UNAVAILABLE") end}
+  end
   assert(type(path) == "string" and path:sub(1, 1) == "/", "lw_path must be absolute")
   local self = { opts = opts, path = path }
   function self:run(args, options, callback)

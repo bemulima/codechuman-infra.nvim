@@ -1,6 +1,8 @@
 -- DIT-10: local developer explorer; no Student client dependencies.
 local client_module = require("lw_infra.client")
 local view = require("lw_infra.view")
+local config = require("lw_infra.config")
+local providers = require("lw_infra.providers")
 local M = {}
 local state = { resources = {}, collapsed = {}, nodes = {}, serial = 0 }
 local ACTIONS = {
@@ -66,22 +68,50 @@ end
 local function repaint()
   if not valid(state.buf) then return end
   local lines, nodes = view.tree(state.resources, state.filter, state.collapsed)
+  if state.external then
+    if #state.resources == 0 then table.remove(lines) end
+    if state.dit.name then lines[1] = "Infrastructure / " .. state.dit.name end
+    for _, problem in ipairs(state.errors) do lines[#lines+1] = "! " .. problem end
+    for _, r in ipairs(state.external) do
+      lines[#lines+1] = r.id .. " [" .. r.status .. "] " .. r.provider
+      nodes[#lines] = {kind="external", target=r}
+    end
+  end
   state.nodes = nodes
   vim.bo[state.buf].modifiable = true
   vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, lines)
   vim.bo[state.buf].modifiable = false
 end
 
+local function discover()
+  if not state.opts.project_roots then
+    return nil, {main=true,worktrees=true}, {}
+  end
+  local projects, errors = config.load(state.opts.project_roots)
+  local external, dit = providers.discover(projects, state.opts)
+  if not external then return {}, {}, {dit} end
+  if #projects == 0 and #errors == 0 then errors[1] = "No trusted project roots" end
+  return external, dit, errors
+end
+
 function M.refresh()
-  if state.cancel then state.cancel() end
   state.serial = state.serial + 1
   local serial = state.serial
-  state.cancel = state.client:run({ "registry", "list" }, { admissions = true, main = true }, function(value, err)
+  if state.cancel then state.cancel(); state.cancel = nil end
+  for _, r in ipairs(state.external or {}) do if r.cancel then r.cancel() end end
+  state.resources = {}
+  state.external, state.dit, state.errors = discover()
+  repaint()
+  if not next(state.dit) then return end
+  state.cancel = providers.registry(state.client, state.dit, function(resources, err)
     if serial ~= state.serial then return end
     state.cancel = nil
-    if err then notify(err); return end
-    local resources, parse_error = view.resources(value)
-    if not resources then notify(parse_error); return end
+    if err then
+      table.insert(state.errors, err)
+      notify(err)
+      repaint()
+      return
+    end
     state.resources = resources
     if state.filter then
       local exists = false
@@ -89,6 +119,28 @@ function M.refresh()
       if not exists then state.filter = nil end
     end
     repaint()
+  end)
+end
+
+local function provider_menu(r)
+  local serial = state.serial
+  vim.ui.select(providers.actions(r), {prompt=r.id}, function(choice)
+    if not choice or serial ~= state.serial then return end
+    if choice == "Connection information" then
+      vim.notify(table.concat({r.id, r.provider, r.spec.type, r.spec.client, r.status, r.file}, " | "))
+      return
+    end
+    if r.busy then return end
+    r.busy = true
+    local function done(status, identity)
+      if serial ~= state.serial then return end
+      r.busy, r.cancel, r.status, r.identity = false, nil, status, identity
+      repaint()
+    end
+    local cancel
+    if choice == "Check status" then cancel = providers.check(r, done)
+    else cancel = providers.open(r, done, function() return serial == state.serial end) end
+    if r.busy then r.cancel, r.status = cancel, "CHECKING"; repaint() end
   end)
 end
 
@@ -213,6 +265,11 @@ local function main_postgres(r)
 end
 
 local function psql(name, resource)
+  if state.opts.project_roots then
+    local _, dit = discover()
+    if not dit.main then notify("PSQL_MAIN_REQUIRED"); return end
+  end
+  if not state.client.path then notify("LW_UNAVAILABLE"); return end
   if resource and not main_postgres(resource) then notify("PSQL_MAIN_REQUIRED"); return end
   if not name:match("^[a-z][a-z0-9_-]*$") or #name > 63 then notify("INVALID_RESOURCE"); return end
   local argv = { state.client.path, "psql", resource and resource.connection_id or name }
@@ -290,7 +347,9 @@ function M.open()
   local function toggle(fold)
     local node = current_node()
     if not node then return end
-    if node.kind == "resource" then
+    if node.kind == "external" then
+      if fold == nil then provider_menu(node.target) end
+    elseif node.kind == "resource" then
       if fold == nil then resource_actions(node.resource) end
     else
       if fold == nil then state.collapsed[node.key] = not state.collapsed[node.key]
@@ -622,6 +681,12 @@ function M.setup(opts)
   opts = opts or {}
   assert(vim.fn.has("nvim-0.10") == 1, "lw-infra requires Neovim 0.10+")
   state.opts, state.client = opts, client_module.new(opts)
+  vim.api.nvim_create_user_command("InfraValidate", function()
+    local external, dit, errors = discover()
+    if #errors > 0 then error(table.concat(errors, "\n"), 0) end
+    print(("Infrastructure config OK | DIT: %s | other services: %d"):format(
+      dit.name or (next(dit) and "default" or "off"), #(external or {})))
+  end, {force=true})
   local commands = {
     InfraOpen = M.open, InfraRefresh = M.refresh, InfraEnv = M.environment,
     InfraDatabase = M.database, InfraQuery = M.query, InfraRun = M.run_query,
