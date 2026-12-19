@@ -205,7 +205,7 @@ Neovim and use `:InfraOpen`. On a running Mailpit or MinIO resource press
 
 DIT resolves the selected environment again before each launch. Only a
 single approved local mapping for Mailpit 8025 or MinIO Console 9001 is
-eligible. MAIN currently forbids publishing MinIO. Port 9000 serves S3.
+eligible. For local MAIN run `make main-minio-console` in Infrastructure, then `make dit-auth`. Port 9000 serves S3.
 The plugin checks for HTTP 200 HTML with curl without following redirects.
 It passes only the local root URL to the default browser. Browser sessions
 have their own permissions and can allow writes.
