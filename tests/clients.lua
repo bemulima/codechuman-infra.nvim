@@ -1,6 +1,7 @@
 vim.opt.rtp:prepend(vim.fn.getcwd())
 local cli=require("lw_infra.cli")
 local terminal=require("lw_infra.terminal")
+vim.fn.executable=function() return 0 end
 vim.fn.exepath=function(name) return name=="mc" and "/opt/bin/mc" or "" end
 local lines=table.concat(cli.report(),"\n")
 assert(lines:find("clickhouse%-client  MISSING") and lines:find("tt  MISSING"))
@@ -26,12 +27,12 @@ print("Native CLI fixtures PASS")
 local client={path="/bin/lw",opts={}}
 local row={kind="main",environment_id="main",engine="nats",generation="pin",
            connection_id="id",state="RUNNING",access_status="PENDING_MAIN_READONLY_BINDING"}
-assert(select(2,cli.console(client,row))=="MAIN_ENGINE_ACCESS_REQUIRED")
+assert(cli.console(client,row))
 client.opts={main_access_file="/main",main_access_sha256="hash"}
 local main=cli.console(client,row)
 assert(vim.tbl_contains(main,"/main") and vim.tbl_contains(main,"console"))
 row.kind,row.environment_id="worktree","wt-fixture"
-assert(select(2,cli.console(client,row))=="TEST_ADMISSION_AND_ACCESS_REQUIRED")
+assert(cli.console(client,row))
 client.opts.admissions="/admissions"
 client.opts.access_file="/test"
 client.opts.approval_sha256="testpin"

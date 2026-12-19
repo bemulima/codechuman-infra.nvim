@@ -68,18 +68,20 @@ function M.console(client,r)
     arg("--main-authority-sha256",opts.main_authority_sha256)
   end
   if r.kind=="main" then
-    if not (opts.main_access_file and opts.main_access_sha256) then
+    if (not opts.main_access_file) ~= (not opts.main_access_sha256) then
       return nil,"MAIN_ENGINE_ACCESS_REQUIRED"
     end
-    arg("--main-access-file",opts.main_access_file)
-    arg("--main-access-sha256",opts.main_access_sha256)
-  elseif not (opts.admissions and opts.access_file and opts.approval_sha256) then
+    if opts.main_access_file then
+      arg("--main-access-file",opts.main_access_file)
+      arg("--main-access-sha256",opts.main_access_sha256)
+    end
+  elseif (not opts.access_file) ~= (not opts.approval_sha256) then
     return nil,"TEST_ADMISSION_AND_ACCESS_REQUIRED"
   end
   vim.list_extend(argv,{"inspect","console","--env",r.environment_id,"--connection",r.connection_id,
     "--generation",r.generation,"--engine",r.engine})
   if opts.admissions then arg("--admissions",opts.admissions) end
-  if r.kind=="worktree" then
+  if r.kind=="worktree" and opts.access_file then
     arg("--access-file",opts.access_file)
     arg("--approval-sha256",opts.approval_sha256)
   end

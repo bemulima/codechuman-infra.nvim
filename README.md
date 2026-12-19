@@ -248,3 +248,8 @@ Set trusted plugin options main_access_file and main_access_sha256 for MAIN.
 For TEST use admissions, access_file and approval_sha256 or the environment
 variables DIT_TEST_ADMISSIONS, DIT_TEST_ACCESS_FILE and DIT_TEST_ACCESS_SHA256.
 Use `make dit-clients-access-check` in Infrastructure to verify existing grants.
+
+After `make dit-access engines=infra` verifies an authorized profile, the
+installed lw can load the saved service references for the metadata terminal.
+Explicit access options take precedence. Update lw before restarting Neovim.
+The Explorer requests approved TEST admissions with `registry list --service-profile`.
