@@ -155,3 +155,44 @@ A running container does not establish read access. The 'check on open' label
 means DIT checks the selected resource at request time. Blocked rows retain
 information and refresh actions. Empty table metadata only describes what the
 current role can see. No additional privileges are granted by the UI.
+
+## PostgreSQL and Codex terminal windows
+
+The plugin owns both terminal types. Remove the old personal
+`require("dit_terminal").setup(...)` hook on upgrade. Keep `main = "lw_infra"`.
+Each tab and project has its own Codex session and most recently focused psql
+session. `:InfraPsql user` explicitly starts a new session. Use the toggle to
+resume an existing session. A hidden psql session still expires on schedule.
+
+| Mode | Key | Action |
+| --- | --- | --- |
+| Terminal | Esc Esc | Normal mode |
+| Terminal | Ctrl-H/J/K/L | Move left/down/up/right, leaving fullscreen |
+| Both | Alt-Up / Alt-Down | Grow / shrink by three lines |
+| Normal | i | Resume input |
+| Normal | q | Hide the live terminal or close a failed one |
+| Normal | Space i t | Toggle psql |
+| Normal | Space i f | Expand / restore psql |
+| Normal | Space i q | End psql (except inside the SQL editor, where it runs the query) |
+| Normal | Space i Q | Open SQL editor |
+| Normal | Space k k / Space k f | Toggle / expand Codex with codex_prefix = "k" |
+
+Use `\q` in psql to end the session normally. Successful exits close the
+split. Visible failures stay open. Hidden failures notify and release the buffer.
+With no DB session, select a database in the loaded Explorer first.
+Use `:InfraPsqlToggle`, `:InfraPsqlFull`, `:InfraPsqlClose`, `:InfraCodex`
+or `:InfraCodexFull` if keys are taken. Terminal apps must forward Alt-arrow
+sequences. In Normal mode `:resize +3` also works.
+
+Example lazy.nvim options (omit keys to keep defaults):
+
+```lua
+opts = {
+  mappings = true, codex_prefix = "k",
+  terminal = {
+    height = 0.40, step = 3,
+    keys = { normal = "<Esc><Esc>", grow = "<M-Up>", shrink = "<M-Down>" },
+  },
+  shortcuts = { InfraPsqlToggle = "<leader>it", InfraPsqlClose = "<leader>iq" },
+}
+```

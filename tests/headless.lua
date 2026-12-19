@@ -70,7 +70,7 @@ end
 local explorer = vim.api.nvim_get_current_win()
 local function check_terminal(expected)
   local win = vim.api.nvim_get_current_win()
-  assert(win ~= explorer and vim.bo.buftype == "terminal" and vim.bo.bufhidden == "wipe" and not vim.bo.swapfile)
+  assert(win ~= explorer and vim.bo.buftype == "terminal" and vim.bo.bufhidden == "hide" and not vim.bo.swapfile)
   assert(vim.b.lw_infra_context.local_only)
   local argv = vim.api.nvim_get_chan_info(vim.b.terminal_job_id).argv
   assert(table.concat(argv, " ", 2) == expected)

@@ -3,6 +3,7 @@ local client_module = require("lw_infra.client")
 local view = require("lw_infra.view")
 local config = require("lw_infra.config")
 local providers = require("lw_infra.providers")
+local terminal = require("lw_infra.terminal")
 local M = {}
 local state = { resources = {}, collapsed = {}, nodes = {}, serial = 0 }
 local ACTIONS = {
@@ -325,7 +326,7 @@ local function main_postgres(r)
     and r.state == "RUNNING" and r.access_status == "PENDING_MAIN_READONLY_BINDING" and r.generation ~= nil
 end
 
-local function psql(name, resource)
+local function psql(name, resource, full)
   if state.opts.project_roots then
     local _, dit = discover()
     if not dit.main then notify("PSQL_MAIN_REQUIRED"); return end
@@ -335,41 +336,12 @@ local function psql(name, resource)
   if not name:match("^[a-z][a-z0-9_-]*$") or #name > 63 then notify("INVALID_RESOURCE"); return end
   local argv = { state.client.path, "psql", resource and resource.connection_id or name }
   if resource then vim.list_extend(argv, { "--generation", resource.generation }) end
-  vim.cmd("botright 16new")
-  local buf = vim.api.nvim_get_current_buf()
-  vim.bo[buf].swapfile = false
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].modeline = false
-  vim.b[buf].dit_local_only = true
-  vim.b[buf].lw_infra_context = { environment_id = "main", resource = name, operation = "psql", local_only = true }
-  vim.wo.statusline = " MAIN / " .. name .. " | psql | READ ONLY | local "
   local env = {}
   for _, key in ipairs({ "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TERM" }) do
     if vim.env[key] then env[key] = vim.env[key] end
   end
-  local win = vim.api.nvim_get_current_win()
-  vim.api.nvim_create_autocmd("TermClose", {
-    buffer = buf, once = true,
-    callback = function()
-      if vim.v.event.status ~= 0 then return end
-      vim.schedule(function()
-        if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
-          if #vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win)) == 1 then
-            vim.api.nvim_buf_delete(buf, { force = true })
-          else
-            vim.api.nvim_win_close(win, true)
-          end
-        end
-      end)
-    end,
-  })
-  local id = vim.fn.jobstart(argv, { term = true, clear_env = true, env = env })
-  if id <= 0 then notify("PSQL_START_FAILED"); return end
-  for _, key in ipairs({ "h", "j", "k", "l" }) do
-    vim.keymap.set("t", "<C-" .. key .. ">", [[<C-\><C-n><C-w>]] .. key, { buffer = buf, silent = true })
-  end
-  vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = buf, silent = true })
-  vim.cmd("startinsert")
+  terminal.start("psql",argv,{clear_env=true,env=env},
+    {environment_id="main",resource=name,operation="psql",local_only=true},full)
 end
 
 local function resource_actions(resource, shortcut)
@@ -788,18 +760,6 @@ function M.dadbod()
     end)
 end
 
-local function codex_terminal()
-  local executable = vim.fn.exepath("codex")
-  if executable == "" then notify("CODEX_NOT_FOUND"); return end
-  local cwd = vim.fn.getcwd()
-  vim.cmd("botright new")
-  if vim.fn.jobstart({ executable, "--sandbox", "read-only" }, { term = true, cwd = cwd }) > 0 then
-    vim.cmd("startinsert")
-  else
-    notify("CODEX_START_FAILED")
-  end
-end
-
 function M.setup(opts)
   opts = opts or {}
   assert(vim.fn.has("nvim-0.10") == 1, "lw-infra requires Neovim 0.10+")
@@ -812,7 +772,18 @@ function M.setup(opts)
     vim.list_extend(lines,errors)
     panel(#errors==0 and "Infrastructure config OK" or "Infrastructure config errors",lines)
   end, {force=true})
+  terminal.setup(opts.terminal)
+  local function toggle_db(full)
+    if terminal.toggle("psql", full) == false then
+      choose_resource(main_postgres, function(r) psql(r.resource, r, full) end)
+    end
+  end
   local commands = {
+    InfraPsqlToggle = function() toggle_db(false) end,
+    InfraPsqlFull = function() toggle_db(true) end,
+    InfraPsqlClose = terminal.close,
+    InfraCodex = function() terminal.toggle("codex",false) end,
+    InfraCodexFull = function() terminal.toggle("codex",true) end,
     InfraOpen = M.open, InfraRefresh = M.refresh, InfraEnv = M.environment,
     InfraDatabase = M.database, InfraQuery = M.query, InfraRun = M.run_query,
     InfraNats = M.nats, InfraStorage = M.storage, InfraHealth = M.health,
@@ -830,7 +801,6 @@ function M.setup(opts)
     if command.args ~= "" then psql(command.args); return end
     choose_resource(main_postgres, function(r) psql(r.resource, r) end)
   end, { force = true, nargs = "?" })
-  vim.api.nvim_create_user_command("InfraCodex", codex_terminal, { force = true })
   if opts.mappings then
     local prefix = opts.codex_prefix
     if prefix == nil then prefix = "c" end
@@ -839,14 +809,17 @@ function M.setup(opts)
       local group = "<leader>" .. prefix
       if prefix ~= "i" and vim.fn.mapcheck(group, "n") == "" then
         vim.keymap.set("n", group .. prefix, "<cmd>InfraCodex<CR>", { desc = "Codex CLI" })
+        if prefix ~= "f" and vim.fn.maparg(group .. "f", "n") == "" then
+          vim.keymap.set("n", group .. "f", "<cmd>InfraCodexFull<CR>", { desc = "Codex fullscreen" })
+        end
       end
     end
     for key, name in pairs({ i = "InfraOpen", r = "InfraRefresh", e = "InfraEnv",
-      d = "InfraDatabase", q = "InfraQuery", n = "InfraNats", s = "InfraStorage",
+      d = "InfraDatabase", Q = "InfraQuery", t = "InfraPsqlToggle", f = "InfraPsqlFull", q = "InfraPsqlClose", n = "InfraNats", s = "InfraStorage",
       h = "InfraHealth", l = "InfraLogs", c = "InfraCompare", b = "InfraDBeaver",
       a = "InfraAsk", w = "InfraDevelop" }) do
-      local lhs = "<leader>i" .. key
-      if vim.fn.maparg(lhs, "n") == "" then
+      local lhs = (opts.shortcuts or {})[name] or ("<leader>i" .. key)
+      if lhs ~= "" and vim.fn.maparg(lhs, "n") == "" then
         vim.keymap.set("n", lhs, "<cmd>" .. name .. "<CR>", { desc = name })
       end
     end

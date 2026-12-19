@@ -1,0 +1,73 @@
+vim.opt.rtp:prepend(vim.fn.getcwd())
+vim.g.mapleader=" "
+vim.o.lines=45
+local api=vim.api
+local term=require("lw_infra.terminal")
+require("lw_infra").setup({lw_path="/bin/echo",mappings=true,codex_prefix="k"})
+for key,cmd in pairs({it="InfraPsqlToggle",iq="InfraPsqlClose",["iQ"]="InfraQuery",
+  ["if"]="InfraPsqlFull",kk="InfraCodex",kf="InfraCodexFull"}) do
+  assert(vim.fn.maparg(" "..key,"n"):find(cmd,1,true),key)
+end
+local editor=api.nvim_get_current_win()
+local function start(kind,name)
+  local buf=term.start(kind,{"/bin/cat"},{},{resource=name,operation=kind,local_only=true})
+  local job=vim.b[buf].terminal_job_id
+  assert(job>0 and vim.bo[buf].bufhidden=="hide")
+  for _,key in ipairs({"<C-h>","<C-j>","<C-k>","<C-l>","<Esc><Esc>","<M-Up>","<M-Down>"}) do
+    assert(vim.fn.maparg(key,"t",false,true).buffer==1,key)
+  end
+  return buf,job
+end
+local function active(buf,job)
+  assert(api.nvim_get_current_buf()==buf and vim.b.terminal_job_id==job)
+  assert(vim.fn.jobwait({job},0)[1]==-1)
+end
+local function hidden(buf,job)
+  assert(#vim.fn.win_findbuf(buf)==0 and vim.fn.jobwait({job},0)[1]==-1)
+end
+local buf,job=start("psql","user")
+local h=api.nvim_win_get_height(0)
+assert(math.abs(h-(vim.o.lines-vim.o.cmdheight)*.4)<1,h)
+vim.fn.maparg("<M-Up>","t",false,true).callback()
+assert(api.nvim_win_get_height(0)==h+3)
+vim.fn.maparg("<M-Down>","n",false,true).callback()
+assert(api.nvim_win_get_height(0)==h)
+vim.cmd("InfraPsqlToggle")
+hidden(buf,job)
+assert(api.nvim_get_current_win()==editor)
+vim.cmd("InfraPsqlToggle")
+active(buf,job)
+vim.cmd("InfraPsqlFull")
+assert(api.nvim_win_get_config(0).relative=="editor")
+active(buf,job)
+vim.cmd("InfraPsqlFull")
+assert(api.nvim_win_get_height(0)==h)
+vim.cmd("InfraPsqlFull")
+vim.fn.maparg("<C-k>","t",false,true).callback()
+assert(api.nvim_get_current_win()==editor)
+vim.cmd("InfraPsqlToggle")
+hidden(buf,job)
+local other,otherjob=start("psql","course")
+vim.cmd("InfraPsqlClose")
+assert(not api.nvim_buf_is_valid(other))
+vim.cmd("InfraPsqlToggle")
+active(buf,job)
+local codex,cjob=start("codex","fixture")
+vim.cmd("InfraCodexFull")
+active(codex,cjob)
+vim.cmd("InfraCodex")
+hidden(codex,cjob)
+vim.cmd("InfraCodex")
+active(codex,cjob)
+vim.cmd("InfraPsqlClose")
+assert(not api.nvim_buf_is_valid(buf))
+active(codex,cjob)
+vim.fn.chansend(cjob,"hello\n")
+assert(vim.wait(1000,function()
+  return table.concat(api.nvim_buf_get_lines(codex,0,-1,false),""):find("hello")
+end))
+vim.fn.chansend(cjob,string.char(4))
+assert(vim.wait(1500,function() return not api.nvim_buf_is_valid(codex) end))
+assert(api.nvim_get_current_win()==editor)
+print("Terminal session fixtures PASS")
+vim.cmd("qa!")
