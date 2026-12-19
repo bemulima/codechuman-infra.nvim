@@ -229,3 +229,22 @@ a dedicated read-only account, and an alias matching the configured
 `http://127.0.0.1:<port>` S3 endpoint. After **Check status**, select
 **List buckets (mc)**. The only invocation is a fixed bucket listing.
 Press q in Normal mode to dismiss the output. Do not use DIT endpoints.
+
+### DIT read-only terminal
+
+On an approved ClickHouse, Tarantool, NATS or MinIO resource, press `t` or
+select **DIT metadata · Read Only**. The first request runs immediately.
+Use `help` for commands and `q` to exit. This is a restricted lw prompt.
+The installed native binaries do not receive server credentials.
+
+| Engine | Commands |
+| --- | --- |
+| ClickHouse | tables, schema, describe TABLE |
+| Tarantool | spaces, describe SPACE |
+| NATS | streams, info STREAM, consumers STREAM, consumer STREAM CONSUMER |
+| MinIO | buckets |
+
+Set trusted plugin options main_access_file and main_access_sha256 for MAIN.
+For TEST use admissions, access_file and approval_sha256 or the environment
+variables DIT_TEST_ADMISSIONS, DIT_TEST_ACCESS_FILE and DIT_TEST_ACCESS_SHA256.
+Use `make dit-clients-access-check` in Infrastructure to verify existing grants.

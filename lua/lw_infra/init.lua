@@ -373,6 +373,7 @@ local function resource_actions(resource, shortcut)
     end
   end
   if cli.supported(resource.engine) then
+    if online then table.insert(actions,1,{"t  DIT metadata · Read Only","console"}) end
     table.insert(actions, {"Native CLI · check availability","cli"})
   end
   table.insert(actions, {"i  Connection information","info"})
@@ -382,6 +383,19 @@ local function resource_actions(resource, shortcut)
     local op=action[2]
     if op=="info" then info({kind="resource",resource=resource}); return end
     if op=="refresh" then M.refresh(); return end
+    if op=="console" then
+      local argv,err=cli.console(state.client,resource)
+      if not argv then
+        panel(resource.engine.." / "..resource.environment_id,{err,
+          resource.kind=="main" and "Check lw main access-plan --json. PostgreSQL access does not grant this service."
+            or "Configure admissions, access_file and approval_sha256 for this TEST."})
+        return
+      end
+      local env={}
+      for _,k in ipairs({"PATH","HOME","TMPDIR","TERM","USER","LOGNAME"}) do env[k]=vim.env[k] end
+      terminal.start("metadata",argv,{clear_env=true,env=env},context(resource,"metadata"))
+      return
+    end
     if op=="cli" then panel(resource.engine.." CLI",cli.report(resource.engine)); return end
     if op=="browser" then
       if state.read_cancel then state.read_cancel() end
@@ -414,6 +428,7 @@ local function resource_actions(resource, shortcut)
     end)
   end
   if shortcut then
+    if shortcut=="psql" and cli.supported(resource.engine) then shortcut="console" end
     for _, action in ipairs(actions) do if action[2]==shortcut then choose(action); return end end
     notify("ACTION_UNAVAILABLE")
     return
@@ -792,6 +807,9 @@ end
 function M.setup(opts)
   opts = opts or {}
   assert(vim.fn.has("nvim-0.10") == 1, "lw-infra requires Neovim 0.10+")
+  opts.admissions=opts.admissions or vim.env.DIT_TEST_ADMISSIONS
+  opts.access_file=opts.access_file or vim.env.DIT_TEST_ACCESS_FILE
+  opts.approval_sha256=opts.approval_sha256 or vim.env.DIT_TEST_ACCESS_SHA256
   state.opts, state.client = opts, client_module.new(opts)
   vim.api.nvim_create_user_command("InfraClients", function()
     panel("Native CLI clients",cli.report())

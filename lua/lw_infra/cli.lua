@@ -13,6 +13,10 @@ function M.report(engine)
     if not engine or key==engine then
       local spec=clients[key]
       local path=vim.fn.exepath(spec[1])
+      if path=="" and spec[1]=="clickhouse-client" then
+        local local_exe=vim.fn.expand("~/.local/bin/clickhouse-client")
+        if vim.fn.executable(local_exe)==1 then path=local_exe end
+      end
       table.insert(lines,"")
       table.insert(lines,spec[1].."  "..(path=="" and "MISSING" or path))
       table.insert(lines,"Scope: "..spec[3])
@@ -20,7 +24,7 @@ function M.report(engine)
     end
   end
   if engine then
-    table.insert(lines,"DIT: native launch unavailable. Use approved metadata actions.")
+    table.insert(lines,"DIT: t opens the approved metadata console. Native sessions are separate.")
   end
   return lines
 end
@@ -51,5 +55,34 @@ function M.buckets(r)
     {clear_env=true,env={HOME=vim.env.HOME,TERM=vim.env.TERM,MC_DISABLE_PAGER="1"}},
     {environment_id=r.env,resource=r.id,operation="buckets",local_only=true})
   return buf and "REACHABLE" or "CLIENT_FAILED"
+end
+function M.console(client,r)
+  local opts=client.opts
+  if not client.path then return nil,"LW_UNAVAILABLE" end
+  if not M.supported(r.engine) or not r.generation or r.state~="RUNNING"
+      or r.access_status:match("^BLOCKED") then return nil,"REFRESH_REQUIRED" end
+  local argv={client.path}
+  local function arg(flag,val) vim.list_extend(argv,{flag,val}) end
+  if opts.main_authority_file and opts.main_authority_sha256 then
+    arg("--main-authority-file",opts.main_authority_file)
+    arg("--main-authority-sha256",opts.main_authority_sha256)
+  end
+  if r.kind=="main" then
+    if not (opts.main_access_file and opts.main_access_sha256) then
+      return nil,"MAIN_ENGINE_ACCESS_REQUIRED"
+    end
+    arg("--main-access-file",opts.main_access_file)
+    arg("--main-access-sha256",opts.main_access_sha256)
+  elseif not (opts.admissions and opts.access_file and opts.approval_sha256) then
+    return nil,"TEST_ADMISSION_AND_ACCESS_REQUIRED"
+  end
+  vim.list_extend(argv,{"inspect","console","--env",r.environment_id,"--connection",r.connection_id,
+    "--generation",r.generation,"--engine",r.engine})
+  if opts.admissions then arg("--admissions",opts.admissions) end
+  if r.kind=="worktree" then
+    arg("--access-file",opts.access_file)
+    arg("--approval-sha256",opts.approval_sha256)
+  end
+  return argv
 end
 return M

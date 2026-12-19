@@ -23,3 +23,20 @@ assert(cli.buckets(r)=="INVALID_PROFILE")
 r.provider="dit"
 assert(not cli.reader(r) and calls==1)
 print("Native CLI fixtures PASS")
+local client={path="/bin/lw",opts={}}
+local row={kind="main",environment_id="main",engine="nats",generation="pin",
+           connection_id="id",state="RUNNING",access_status="PENDING_MAIN_READONLY_BINDING"}
+assert(select(2,cli.console(client,row))=="MAIN_ENGINE_ACCESS_REQUIRED")
+client.opts={main_access_file="/main",main_access_sha256="hash"}
+local main=cli.console(client,row)
+assert(vim.tbl_contains(main,"/main") and vim.tbl_contains(main,"console"))
+row.kind,row.environment_id="worktree","wt-fixture"
+assert(select(2,cli.console(client,row))=="TEST_ADMISSION_AND_ACCESS_REQUIRED")
+client.opts.admissions="/admissions"
+client.opts.access_file="/test"
+client.opts.approval_sha256="testpin"
+local test=cli.console(client,row)
+assert(not vim.tbl_contains(test,"/main") and vim.tbl_contains(test,"/test"))
+assert(vim.tbl_contains(test,"wt-fixture") and vim.tbl_contains(test,"pin"))
+row.access_status="BLOCKED_AUTHORITY"
+assert(not cli.console(client,row))

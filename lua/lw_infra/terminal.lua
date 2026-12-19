@@ -102,6 +102,7 @@ function M.start(kind, argv, job, context, full)
   local name=context.resource
   local s={buf=buf,kind=kind,tab=api.nvim_get_current_tabpage(),root=root(),order=0,
     label=kind=="psql" and (" MAIN / "..name.." | psql | READ ONLY | local ") or
+      kind=="metadata" and (" "..context.environment_id.." / "..name.." | DIT READ ONLY ") or
       kind=="mc" and (" "..name.." | mc ls ") or " Codex | read-only "}
   vim.bo[buf].bufhidden="hide"
   vim.bo[buf].swapfile=false
