@@ -65,7 +65,7 @@ local function show(s, full)
   if full and not was_full then
     s.full=api.nvim_open_win(s.buf,true,vim.tbl_extend("force",screen(),{style="minimal",border="none"}))
   end
-  if not s.failed then vim.cmd("startinsert") end
+  if not s.keep_output then vim.cmd("startinsert") end
 end
 
 local function bind(s)
@@ -94,14 +94,15 @@ local function bind(s)
   end
   map({"n","t"},keys.grow or "<M-Up>",resize(opts.step or 3))
   map({"n","t"},keys.shrink or "<M-Down>",resize(-(opts.step or 3)))
-  map("n","q",function() if s.failed then dispose(s) else hide(s) end end)
+  map("n","q",function() if s.keep_output then dispose(s) else hide(s) end end)
 end
 
 function M.start(kind, argv, job, context, full)
   local buf=api.nvim_create_buf(false,true)
   local name=context.resource
   local s={buf=buf,kind=kind,tab=api.nvim_get_current_tabpage(),root=root(),order=0,
-    label=kind=="psql" and (" MAIN / "..name.." | psql | READ ONLY | local ") or " Codex | read-only "}
+    label=kind=="psql" and (" MAIN / "..name.." | psql | READ ONLY | local ") or
+      kind=="mc" and (" "..name.." | mc ls ") or " Codex | read-only "}
   vim.bo[buf].bufhidden="hide"
   vim.bo[buf].swapfile=false
   vim.bo[buf].modeline=false
@@ -115,10 +116,10 @@ function M.start(kind, argv, job, context, full)
   end})
   api.nvim_create_autocmd("BufWipeout",{buffer=buf,once=true,callback=function() sessions[buf]=nil end})
   api.nvim_create_autocmd("TermClose",{buffer=buf,once=true,callback=function()
-    s.failed=vim.v.event.status~=0
+    s.keep_output=vim.v.event.status~=0 or kind=="mc"
     vim.schedule(function()
       if sessions[buf]~=s then return end
-      if not s.failed then dispose(s)
+      if not s.keep_output then dispose(s)
       elseif not owns(s.win,s) then
         vim.notify(kind.." session ended: "..(name or s.root),vim.log.levels.WARN)
         dispose(s)
@@ -139,7 +140,7 @@ end
 
 function M.toggle(kind,full)
   local s=latest(kind)
-  if s and not s.failed then
+  if s and not s.keep_output then
     if not full and (owns(s.win,s) or owns(s.full,s)) then hide(s) else show(s,full) end
     return
   end

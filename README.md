@@ -214,3 +214,18 @@ For another project's direct browser service (including Grafana or RabbitMQ
 Management), set `web_ui=true`, `host="127.0.0.1"` and the numeric UI port in
 its trusted Lua connection profile. Run **Check status** before pressing `o`.
 Only use this for local HTTP consoles serving HTML directly at the root.
+
+### Native clients (initial support)
+
+Run `:InfraClients` to see executable paths or installation links. Discovery
+does not authenticate or test permissions. In DIT use **Native CLI · check
+availability** on the selected service. Native sessions for MAIN and TEST
+remain disabled pending server-side access checks.
+
+For a separate local direct MinIO project with `client: mc`, configure
+`mc_dir` (absolute directory containing the MinIO Client config.json) and
+`mc_alias` in the trusted connection profile. Use the MinIO executable,
+a dedicated read-only account, and an alias matching the configured
+`http://127.0.0.1:<port>` S3 endpoint. After **Check status**, select
+**List buckets (mc)**. The only invocation is a fixed bucket listing.
+Press q in Normal mode to dismiss the output. Do not use DIT endpoints.

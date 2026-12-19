@@ -344,6 +344,7 @@ local function psql(name, resource, full)
     {environment_id="main",resource=name,operation="psql",local_only=true},full)
 end
 
+local cli=require("lw_infra.cli")
 local function resource_actions(resource, shortcut)
   local serial = state.serial
   local actions = {}
@@ -371,6 +372,9 @@ local function resource_actions(resource, shortcut)
       table.insert(actions, {"d  Link DBeaver project","dbeaver"})
     end
   end
+  if cli.supported(resource.engine) then
+    table.insert(actions, {"Native CLI · check availability","cli"})
+  end
   table.insert(actions, {"i  Connection information","info"})
   table.insert(actions, {"r  Refresh","refresh"})
   local function choose(action)
@@ -378,6 +382,7 @@ local function resource_actions(resource, shortcut)
     local op=action[2]
     if op=="info" then info({kind="resource",resource=resource}); return end
     if op=="refresh" then M.refresh(); return end
+    if op=="cli" then panel(resource.engine.." CLI",cli.report(resource.engine)); return end
     if op=="browser" then
       if state.read_cancel then state.read_cancel() end
       state.progress="Checking "..resource.engine.." Web UI…   x cancel"
@@ -788,6 +793,9 @@ function M.setup(opts)
   opts = opts or {}
   assert(vim.fn.has("nvim-0.10") == 1, "lw-infra requires Neovim 0.10+")
   state.opts, state.client = opts, client_module.new(opts)
+  vim.api.nvim_create_user_command("InfraClients", function()
+    panel("Native CLI clients",cli.report())
+  end,{})
   vim.api.nvim_create_user_command("InfraValidate", function()
     local external, dit, errors = discover()
     local lines={"DIT: "..(dit.name or (next(dit) and "default" or "off")),

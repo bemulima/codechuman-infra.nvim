@@ -129,6 +129,7 @@ end
 local probes = { docker=docker, ["docker-compose"]=docker, direct=direct, ssh=ssh, kubernetes=kube }
 local ready = { RUNNING=true, REACHABLE=true, SSH_READY=true, SERVICE_FOUND=true }
 
+local cli=require("lw_infra.cli")
 local function local_browser(r)
   return r.provider=="direct" and r.spec.client=="browser" and r.profile
     and r.profile.host=="127.0.0.1" and r.profile.web_ui==true
@@ -136,7 +137,9 @@ end
 
 function M.actions(r)
   local actions = {"Connection information","Check status"}
-  if local_browser(r) and ready[r.status] and r.identity then
+  if cli.reader(r) and ready[r.status] and r.identity then
+    actions[3]="List buckets (mc)"
+  elseif local_browser(r) and ready[r.status] and r.identity then
     actions[3] = "Open Web UI"
   elseif r.profile and type(r.profile.open) == "function" and ready[r.status] and r.identity then
     actions[#actions+1] = "Open " .. r.spec.client
@@ -155,6 +158,7 @@ function M.open(r, done, current)
   local cancel = M.check(r, function(status, identity)
     if current and not current() then return end
     if not ready[status] or identity ~= expected then return done("STALE_TARGET") end
+    if cli.reader(r) then return done(cli.buckets(r),identity) end
     if local_browser(r) then
       stop = require("lw_infra.browser").local_ui(r.profile.port,function(err)
         done(err or status,identity)
