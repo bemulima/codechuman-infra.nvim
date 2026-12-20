@@ -34,6 +34,8 @@ assert(vim.tbl_contains(main,"/main") and vim.tbl_contains(main,"console"))
 row.kind,row.environment_id="worktree","wt-fixture"
 assert(cli.console(client,row))
 client.opts.admissions="/admissions"
+client.opts.main_authority_file="/authority"
+client.opts.main_authority_sha256="mpin"
 client.opts.access_file="/test"
 client.opts.approval_sha256="testpin"
 local test=cli.console(client,row)
@@ -50,6 +52,8 @@ for _,engine in ipairs({"tarantool","clickhouse","nats","minio"}) do
     row.environment_id=kind=="main" and "main" or "wt-fixture"
     local argv=assert(cli.console(client,row,true))
     assert(vim.tbl_contains(argv,"--native"))
+    assert(vim.tbl_contains(argv,"/admissions") == (kind=="worktree"))
+    assert(vim.tbl_contains(argv,"/authority") == (kind=="main"))
     assert(vim.tbl_contains(argv,kind=="main" and "/main" or "/test"))
     assert(not vim.tbl_contains(argv,kind=="main" and "/test" or "/main"))
     assert(not vim.tbl_contains(cli.console(client,row),"--native"))

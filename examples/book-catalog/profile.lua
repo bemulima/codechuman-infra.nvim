@@ -5,11 +5,14 @@ return {
   connections={
     ["book-catalog/local/catalog"]={
       provider="docker-compose", type="postgres", file=root.."/.infra.yaml",
-      open=function(id)
+      open=function(id,_,context)
         assert(#id==64 and id:match("^%x+$"))
         vim.cmd("botright new")
-        local job=vim.fn.jobstart({"docker","exec","-it","--user","nobody",id,
-          "psql","-X","-w","-U","catalog_reader","-d","catalog"}, {term=true,cwd="/"})
+        local args={"docker"}
+        if context then vim.list_extend(args,{"--context",context}) end
+        vim.list_extend(args,{"exec","-it","--user","nobody",id,
+          "psql","-X","-w","-U","catalog_reader","-d","catalog"})
+        local job=vim.fn.jobstart(args, {term=true,cwd="/"})
         assert(job>0)
         vim.cmd("startinsert")
       end,

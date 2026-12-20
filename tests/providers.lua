@@ -83,6 +83,8 @@ db.provider,db.profile="direct",{}
 check(db,"INVALID_PROFILE")
 db.profile={host="127.0.0.1",port=99999}
 check(db,"INVALID_PROFILE")
+db.profile={host="127.0.0.1",port=5432.5}
+check(db,"INVALID_PROFILE")
 local ui = require("lw_infra")
 ui.setup({project_roots={base.."compose"}})
 vim.cmd("InfraValidate")

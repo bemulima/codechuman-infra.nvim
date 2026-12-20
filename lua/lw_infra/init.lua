@@ -265,7 +265,7 @@ local function read(resource, operation, values)
   repaint()
   local serial=state.serial
   state.read_cancel = state.client:run({ "inspect", "read", "--env", bound.environment_id },
-    { admissions = true, read = resource.kind ~= "main", main = resource.kind == "main",
+    { admissions = resource.kind ~= "main", read = resource.kind ~= "main", main = resource.kind == "main",
       main_read = resource.kind == "main", stdin = request }, function(value, err)
       if serial~=state.serial then return end
       state.read_cancel,state.progress=nil,nil
@@ -481,7 +481,7 @@ local function resource_actions(resource, shortcut)
       else launch() end
       return
     end
-    if op=="dadbod" then M.dadbod(); return end
+    if op=="dadbod" then M.dadbod(resource); return end
     if op=="query" then query_editor(resource); return end
     prompt_fields(action[3], 1, {}, function(args)
       if serial == state.serial then read(resource, op, args) end
@@ -625,7 +625,7 @@ function M.readiness()
   choose_resource(function(r) return r.generation ~= nil end,
     function(resource)
       state.client:run({ "service", "readiness", resource.connection_id, "--env", resource.environment_id },
-        { admissions = true, read = resource.kind ~= "main", main = resource.kind == "main",
+        { admissions = resource.kind ~= "main", read = resource.kind ~= "main", main = resource.kind == "main",
           main_read = resource.kind == "main" }, function(value, err)
           if err then notify(err); return end
           if value.status == "PASS" and (value.connection_id ~= resource.connection_id
@@ -846,22 +846,29 @@ endfunction
   return true
 end
 
-function M.dadbod()
+function M.dadbod(selected)
   if state.opts.dadbod ~= true or vim.fn.exists(":DB") ~= 2 then
     notify("DIT_DADBOD_EXPLICIT_SETUP_REQUIRED"); return
   end
   if not register_dadbod() then return end
-  choose_resource(function(r) return r.kind == "worktree" and r.generation ~= nil
-      and r.state == "RUNNING" and r.access_status == "PENDING_EXACT_CONTAINER_BINDING"
-      and (r.engine == "postgres" or r.engine == "clickhouse") end,
-    function(resource)
-      local url = "dit://" .. resource.environment_id .. "/" .. resource.connection_id
-        .. "/" .. resource.generation
-      local buf = query_editor(resource)
-      vim.b[buf].db = url
-      vim.w.db = url
-      vim.notify("DIT Dadbod: synthetic read-only query via :DB; refresh after generation change")
-    end)
+  local function eligible(r)
+    return r.kind == "worktree" and r.generation ~= nil and r.state == "RUNNING"
+      and r.access_status == "PENDING_EXACT_CONTAINER_BINDING"
+      and (r.engine == "postgres" or r.engine == "clickhouse")
+  end
+  local function open(resource)
+    if not eligible(resource) or not vim.tbl_contains(state.resources, resource) then
+      return notify("INSPECT_STALE_SELECTION_REFRESH_REQUIRED")
+    end
+    local url = "dit://" .. resource.environment_id .. "/" .. resource.connection_id
+      .. "/" .. resource.generation
+    local buf = query_editor(resource)
+    vim.b[buf].db = url
+    vim.w.db = url
+    vim.notify("DIT Dadbod: synthetic read-only query via :DB; refresh after generation change")
+  end
+  if selected then return open(selected) end
+  choose_resource(eligible, open)
 end
 
 function M.setup(opts)
@@ -901,7 +908,7 @@ function M.setup(opts)
     InfraNats = M.nats, InfraStorage = M.storage, InfraHealth = M.health,
     InfraLogs = M.logs, InfraCompare = M.compare, InfraDBeaver = M.dbeaver,
     InfraServiceHealth = M.service_health, InfraReadiness = M.readiness,
-    InfraDadbod = M.dadbod,
+    InfraDadbod = function() M.dadbod() end,
     InfraCancel = M.cancel,
   }
   for name, fn in pairs(commands) do

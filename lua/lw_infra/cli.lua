@@ -66,7 +66,7 @@ function M.console(client,r,native)
       or r.access_status:match("^BLOCKED") then return nil,"REFRESH_REQUIRED" end
   local argv={client.path}
   local function arg(flag,val) vim.list_extend(argv,{flag,val}) end
-  if opts.main_authority_file and opts.main_authority_sha256 then
+  if r.kind=="main" and opts.main_authority_file and opts.main_authority_sha256 then
     arg("--main-authority-file",opts.main_authority_file)
     arg("--main-authority-sha256",opts.main_authority_sha256)
   end
@@ -84,7 +84,7 @@ function M.console(client,r,native)
   vim.list_extend(argv,{"inspect","console","--env",r.environment_id,"--connection",r.connection_id,
     "--generation",r.generation,"--engine",r.engine})
   if native then table.insert(argv,"--native") end
-  if opts.admissions then arg("--admissions",opts.admissions) end
+  if r.kind=="worktree" and opts.admissions then arg("--admissions",opts.admissions) end
   if r.kind=="worktree" and opts.access_file then
     arg("--access-file",opts.access_file)
     arg("--approval-sha256",opts.approval_sha256)

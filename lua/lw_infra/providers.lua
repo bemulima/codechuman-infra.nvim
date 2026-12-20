@@ -88,7 +88,7 @@ end
 local function direct(r, cb)
   local p = r.profile
   if not p then return cb("PROFILE_REQUIRED") end
-  if type(p.host) ~= "string" or type(p.port) ~= "number" or p.port < 1 or p.port > 65535 then
+  if type(p.host) ~= "string" or type(p.port) ~= "number" or p.port%1 ~= 0 or p.port < 1 or p.port > 65535 then
     return cb("INVALID_PROFILE")
   end
   local uv = vim.uv or vim.loop
