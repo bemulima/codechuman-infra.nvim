@@ -56,7 +56,10 @@ function M.buckets(r)
     {environment_id=r.env,resource=r.id,operation="buckets",local_only=true})
   return buf and "REACHABLE" or "CLIENT_FAILED"
 end
-function M.console(client,r)
+function M.label(engine)
+  return clients[engine][1]
+end
+function M.console(client,r,native)
   local opts=client.opts
   if not client.path then return nil,"LW_UNAVAILABLE" end
   if not M.supported(r.engine) or not r.generation or r.state~="RUNNING"
@@ -80,6 +83,7 @@ function M.console(client,r)
   end
   vim.list_extend(argv,{"inspect","console","--env",r.environment_id,"--connection",r.connection_id,
     "--generation",r.generation,"--engine",r.engine})
+  if native then table.insert(argv,"--native") end
   if opts.admissions then arg("--admissions",opts.admissions) end
   if r.kind=="worktree" and opts.access_file then
     arg("--access-file",opts.access_file)

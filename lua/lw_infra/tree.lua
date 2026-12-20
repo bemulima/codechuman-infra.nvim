@@ -60,7 +60,7 @@ function M.render(resources, filter, collapsed, opts)
     if hl then marks[#marks+1] = {#lines-1,0,#s,hl} end
   end
   line("Infrastructure",nil,"Title")
-  line("Enter actions  o Web  i info  h/l fold  r refresh",nil,"Comment")
+  line("Enter actions  t terminal  n CLI  o Web  i info  r refresh",nil,"Comment")
   line(opts.progress or "● running   ○ offline   · unchecked",nil,opts.progress and "DiagnosticInfo" or "Comment")
   for _, err in ipairs(opts.errors or {}) do line("! "..err,nil,"DiagnosticError") end
   local function visit(parent,depth)

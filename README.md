@@ -215,12 +215,20 @@ Management), set `web_ui=true`, `host="127.0.0.1"` and the numeric UI port in
 its trusted Lua connection profile. Run **Check status** before pressing `o`.
 Only use this for local HTTP consoles serving HTML directly at the root.
 
-### Native clients (initial support)
+### Native metadata clients
 
 Run `:InfraClients` to see executable paths or installation links. Discovery
 does not authenticate or test permissions. In DIT use **Native CLI · check
-availability** on the selected service. Native sessions for MAIN and TEST
-remain disabled pending server-side access checks.
+availability** on the selected service. Press `n` on a running DIT service in MAIN or an admitted TEST to open
+the scoped CLI terminal. Use the commands listed below. Each command starts
+a fresh client. Keep `t` for the persistent DIT connection.
+
+ClickHouse runs the image's clickhouse-client with a fixed metadata batch.
+For tt, nats and mc the endpoint is a one-request DIT gateway. It translates
+the client request into an authorized live metadata read. No client script
+or arbitrary NATS subject is forwarded. These are restricted commands, not
+general-purpose shells. Install the current lw release before using `n`.
+Run `make dit-native-check scope=main` or `scope=test` in Infrastructure.
 
 For a separate local direct MinIO project with `client: mc`, configure
 `mc_dir` (absolute directory containing the MinIO Client config.json) and
@@ -235,7 +243,7 @@ Press q in Normal mode to dismiss the output. Do not use DIT endpoints.
 On an approved ClickHouse, Tarantool, NATS or MinIO resource, press `t` or
 select **DIT metadata · Read Only**. The first request runs immediately.
 Use `help` for commands and `q` to exit. This is a restricted lw prompt.
-The installed native binaries do not receive server credentials.
+The persistent terminal uses the lw drivers directly.
 
 | Engine | Commands |
 | --- | --- |

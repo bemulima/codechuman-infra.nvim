@@ -41,3 +41,17 @@ assert(not vim.tbl_contains(test,"/main") and vim.tbl_contains(test,"/test"))
 assert(vim.tbl_contains(test,"wt-fixture") and vim.tbl_contains(test,"pin"))
 row.access_status="BLOCKED_AUTHORITY"
 assert(not cli.console(client,row))
+row.access_status="PENDING_READONLY_BINDING"
+for _,engine in ipairs({"tarantool","clickhouse","nats","minio"}) do
+  row.engine=engine
+  assert(cli.label(engine))
+  for _,kind in ipairs({"main","worktree"}) do
+    row.kind=kind
+    row.environment_id=kind=="main" and "main" or "wt-fixture"
+    local argv=assert(cli.console(client,row,true))
+    assert(vim.tbl_contains(argv,"--native"))
+    assert(vim.tbl_contains(argv,kind=="main" and "/main" or "/test"))
+    assert(not vim.tbl_contains(argv,kind=="main" and "/test" or "/main"))
+    assert(not vim.tbl_contains(cli.console(client,row),"--native"))
+  end
+end

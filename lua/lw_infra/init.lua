@@ -373,7 +373,10 @@ local function resource_actions(resource, shortcut)
     end
   end
   if cli.supported(resource.engine) then
-    if online then table.insert(actions,1,{"t  DIT metadata · Read Only","console"}) end
+    if online then
+      table.insert(actions,1,{"t  DIT metadata · Read Only","console"})
+      table.insert(actions,2,{"n  "..cli.label(resource.engine).." via DIT · Read Only","native"})
+    end
     table.insert(actions, {"Native CLI · check availability","cli"})
   end
   table.insert(actions, {"i  Connection information","info"})
@@ -383,8 +386,8 @@ local function resource_actions(resource, shortcut)
     local op=action[2]
     if op=="info" then info({kind="resource",resource=resource}); return end
     if op=="refresh" then M.refresh(); return end
-    if op=="console" then
-      local argv,err=cli.console(state.client,resource)
+    if op=="console" or op=="native" then
+      local argv,err=cli.console(state.client,resource,op=="native")
       if not argv then
         panel(resource.engine.." / "..resource.environment_id,{err,
           resource.kind=="main" and "Check lw main access-plan --json. PostgreSQL access does not grant this service."
@@ -479,7 +482,7 @@ function M.open()
   end)
   map("i", function() local node=current_node(); if node then info(node) end end)
   map("x", function() M.cancel(true) end)
-  for key, op in pairs({t="psql",b="dadbod",d="dbeaver",o="browser"}) do
+  for key, op in pairs({t="psql",n="native",b="dadbod",d="dbeaver",o="browser"}) do
     map(key, function()
       local node=current_node()
       if not node then return end
