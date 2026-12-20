@@ -53,6 +53,7 @@ infra.setup({ lw_path = "/fixture/lw", mappings = true })
 assert(vim.fn.maparg(" cc", "n") == "<Cmd>InfraCodex<CR>")
 local pg = row("main", "b")
 pg.kind, pg.resource, pg.access_status = "main", "user", "PENDING_MAIN_READONLY_BINDING"
+local new_client=require("lw_infra.client").new
 local fixture_client = { path = "/bin/echo", run = function(_, _, _, cb)
     cb({ schema = "dit-registry.v1", resources = { pg } })
     return function() end
@@ -93,5 +94,18 @@ assert(failure ~= 0)
 vim.wait(30)
 assert(vim.api.nvim_get_current_win() == failed and failed ~= explorer)
 vim.cmd("close!")
+do
+  local original,steps=vim.system,{}
+  vim.system=function(_,opts)
+    opts.stderr(nil,"ignored\nDIT_JD")
+    opts.stderr(nil,"BC ROLE 12\nDIT_JDBC TLS 1\n")
+    return {}
+  end
+  new_client({lw_path="/bin/echo"}):run({},
+    {progress=function(step) table.insert(steps,step) end},function() end)
+  vim.system=original
+  assert(vim.wait(500,function() return #steps==2 end))
+  assert(vim.deep_equal(steps,{"ROLE 12","TLS 1"}))
+end
 print("DIT Neovim source fixture PASS")
 vim.cmd("qa!")

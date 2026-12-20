@@ -429,13 +429,19 @@ local function resource_actions(resource, shortcut)
     if resource.engine=="postgres" and (op=="dadbod" or op=="dbeaver") then
       local pg=require("lw_infra.pg")
       local gui=op=="dbeaver"
+      local function busy()
+        return gui and state.read_cancel and state.read_cancel==state.dbeaver_cancel
+      end
+      if busy() then return notify("DBeaver check already running · x to cancel") end
       local function launch()
+        if busy() then return end
         if serial~=state.serial then return end
         if state.read_cancel then state.read_cancel() end
         state.progress=gui and resource.kind=="main" and "Checking DBeaver broker and TLS…   x cancel"
           or "Checking PostgreSQL access…   x cancel"
         repaint()
-        state.read_cancel=pg.open(state,resource,gui,function(err,msg,value)
+        local cancel
+        cancel=pg.open(state,resource,gui,function(err,msg,value)
           if serial~=state.serial then return end
           state.progress,state.read_cancel=nil,nil
           repaint()
@@ -448,7 +454,20 @@ local function resource_actions(resource, shortcut)
           end
           if value and not pcall(pg.show,resource,value) then return notify("DBUI_RENDER_FAILED") end
           notify(msg)
+        end,function(stage)
+          if serial~=state.serial or not cancel or state.read_cancel~=cancel then return end
+          local label=({START="Starting broker",OPEN="Checking selected route"})[stage]
+          local role=tonumber(stage:match("^ROLE (%d+)$"))
+          local tls=stage:match("^TLS ([12])$")
+          if role and role>=1 and role<=16 then label="Role "..role.."/16" end
+          if tls then label="TLS "..tls.."/2" end
+          if label then
+            state.progress="DBeaver · "..label.."…   x cancel"
+            repaint()
+          end
         end)
+        state.read_cancel=cancel
+        state.dbeaver_cancel=gui and cancel or nil
       end
       if gui then
         vim.ui.select({"Cancel","Open DBeaver"},{prompt=resource.environment_id.." / "..resource.resource},

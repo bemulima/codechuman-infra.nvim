@@ -70,7 +70,7 @@ function M.broker_hint(code)
   return "Check make dit-dbeaver-status."
 end
 
-function M.open(state,r,gui,done)
+function M.open(state,r,gui,done,on_step)
   local opts=state.opts
   if not gui then
     for _,plugin in ipairs({{"DB","vim-dadbod"},{"DBUI","vim-dadbod-ui"}}) do
@@ -96,7 +96,7 @@ function M.open(state,r,gui,done)
   end
   vim.list_extend(args,{"--env",r.environment_id,"--connection",r.connection_id,"--generation",r.generation})
   local started=vim.uv.hrtime()
-  return state.client:run(args,{timeout_ms=resume and 600000 or nil,main=main,main_read=main,admissions=not main,read=not main and not gui},
+  return state.client:run(args,{progress=resume and on_step or nil,timeout_ms=resume and 600000 or nil,main=main,main_read=main,admissions=not main,read=not main and not gui},
     function(v,err)
       if not v or v.status~="PASS" then return done(err or (v and v.code) or "ACCESS_BLOCKED") end
       if gui then

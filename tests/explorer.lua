@@ -5,9 +5,10 @@ local r = {environment_id="main",kind="main",engine="postgres",resource="user",s
   project="learning-workspace-local",generation=string.rep("b",64)}
 local mail = vim.tbl_extend("force",r,{engine="mailpit",resource="mail",connection_id="dit-"..string.rep("c",32)})
 local response={schema="dit-registry.v1",resources={r,mail}}
-local pending, cancelled
+local pending, cancelled, progress
 require("lw_infra.client").new=function()
-  return {path="/bin/echo",run=function(_,_,_,cb)
+  return {path="/bin/echo",run=function(_,_,opts,cb)
+    progress=opts.progress
     pending=cb
     return function() cancelled=true end
   end}
@@ -56,6 +57,14 @@ assert(confirmed)
 vim.ui.select=function(items,_,cb) cb(items[2],2) end
 press("d")
 assert(text():find("Checking DBeaver broker"))
+progress("ROLE 7")
+assert(text():find("Role 7/16"))
+vim.ui.select=function() error("duplicate confirmation") end
+press("d")
+progress("TLS 2")
+assert(text():find("TLS 2/2"))
+progress("OPEN")
+assert(text():find("Checking selected route"))
 pending({schema="dit-error.v1",code="DBEAVER_KEYCHAIN_REPAIR_REQUIRED"},nil,2)
 assert(text():find("make dit-dbeaver-repair",1,true),text())
 vim.cmd("close")

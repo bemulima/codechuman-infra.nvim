@@ -56,10 +56,23 @@ function M.new(opts)
         end
       end
     end
+    local partial = ""
+    local function progress(err, data)
+      if cancelled or err or not data or not options.progress then return end
+      local chunk = partial .. data
+      for line in chunk:gmatch("([^\n]+)\n") do
+        local stage = line:match("^DIT_JDBC ([A-Z]+ ?%d?%d?)$")
+        if stage then vim.schedule(function()
+          if not cancelled then options.progress(stage) end
+        end) end
+      end
+      partial = chunk:match("([^\n]*)$") or ""
+      if #partial > 48 then partial = "" end
+    end
     local ok, handle = pcall(vim.system, argv, {
       text = false, stdin = options.stdin or false, clear_env = true, env = env,
       timeout = options.timeout_ms or self.opts.timeout_ms or 90000,
-      stdout = output, stderr = function() end,
+      stdout = output, stderr = progress,
     }, function(result)
       vim.schedule(function()
         if cancelled then return end
