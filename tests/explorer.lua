@@ -53,6 +53,12 @@ vim.ui.select=function(items,opts,cb)
 end
 press("d")
 assert(confirmed)
+vim.ui.select=function(items,_,cb) cb(items[2],2) end
+press("d")
+assert(text():find("Checking DBeaver broker"))
+pending({schema="dit-error.v1",code="DBEAVER_KEYCHAIN_REPAIR_REQUIRED"},nil,2)
+assert(text():find("make dit-dbeaver-repair",1,true),text())
+vim.cmd("close")
 press("i")
 assert(text():find(r.access_status))
 vim.cmd("close")

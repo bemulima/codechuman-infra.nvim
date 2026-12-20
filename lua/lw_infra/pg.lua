@@ -54,6 +54,22 @@ function M.show(r,v)
   vim.b[buf].dit_tree_version=version
 end
 
+function M.broker_hint(code)
+  if code=="DBEAVER_KEYCHAIN_REPAIR_REQUIRED" then
+    return "Quit DBeaver (Cmd+Q). Run make dit-dbeaver-stop then make dit-dbeaver-repair."
+  elseif code=="DBEAVER_MANAGED_FILE_DRIFT" then
+    return "Review changes in Codechuman-DIT. Run make dit-dbeaver-status."
+  elseif code=="DIT_INSTALL_SOURCE_DRIFT" or code=="DIT_USE_UPDATE" then
+    return "Run make dit-update dit-check yes=all."
+  elseif code=="INSPECT_STALE_SELECTION_REFRESH_REQUIRED" then
+    return "Run :InfraRefresh and select the database again."
+  elseif code=="MAIN_GUI_NO_VALID_LEASE" or code=="DIT_JDBC_REVIEW_REQUIRED"
+      or code=="DBEAVER_SYNC_REQUIRED" or code=="DIT_RUN_PSQL_ALL_FIRST" then
+    return "Quit DBeaver (Cmd+Q). Review the plan with make dit-dbeaver services=all yes=all."
+  end
+  return "Check make dit-dbeaver-status."
+end
+
 function M.open(state,r,gui,done)
   local opts=state.opts
   if not gui then

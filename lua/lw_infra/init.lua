@@ -441,7 +441,7 @@ local function resource_actions(resource, shortcut)
           repaint()
           if err then
             panel(resource.environment_id.." / "..resource.resource,{err,gui
-              and (resource.kind=="main" and "Check make dit-dbeaver-status. Close DBeaver and review make dit-dbeaver services=all yes=all if needed."
+              and (resource.kind=="main" and pg.broker_hint(err)
                 or "Requires a synced DIT project and approved TLS broker. Try b for Dadbod UI.")
               or "Check PostgreSQL access and make dit-gui-check."})
             return
