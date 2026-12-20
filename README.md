@@ -58,7 +58,12 @@ From Infrastructure run `make dit-update dit-check yes=all` and
 select PostgreSQL in MAIN or an admitted worktree and press `b`.
 The pinned vim-dadbod-ui drawer shows a local read-only section above
 regular Dadbod connections. Enter toggles a schema or relation, q closes.
-Repeat b to fetch a new snapshot. The DIT section uses the drawer's internal
+Press `f` to choose a schema-qualified relation in the current snapshot.
+The picker displays the visible column count and opens the selected table
+even when its schema is folded. Use a searchable vim.ui.select provider for
+type-to-filter. No additional SQL runs on selection. A partial header means
+the picker only covers the loaded part of the catalog.
+Repeat b in Infrastructure to fetch a new snapshot. The DIT section uses the drawer's internal
 rendering API and a fixed lw catalog read capped at 500 columns. It creates
 no Dadbod connection, saves no URL and has no SQL editor or data preview.
 For TEST configure admissions, access_file and approval_sha256 as for reads.

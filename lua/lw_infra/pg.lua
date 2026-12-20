@@ -16,6 +16,7 @@ function M.show(r,v)
     expanded=true,children={}}
   if section.complete~=true then root.label=root.label.." · partial" end
   local schema,relation,ns,name
+  local choices={}
   for _,row in ipairs(section.rows) do
     if ns~=row[1] then
       ns,name=row[1],nil
@@ -26,12 +27,31 @@ function M.show(r,v)
       name=row[2]
       relation={label=label(name),expanded=false,children={}}
       table.insert(schema.children,relation)
+      choices[#choices+1]={schema=#root.children,relation=#schema.children,
+        label=schema.label.."."..relation.label}
     end
+    choices[#choices].count=#relation.children+1
     table.insert(relation.children,{label=label(row[4]).."  "..label(row[5])
       ..(row[6]=="NO" and " NOT NULL" or "")})
   end
   if #root.children==0 then root.children={{label="No visible columns"}} end
-  vim.fn["dit_tree#show"]({root})
+  root.label=root.label.." · f find ("..#choices..")"
+  local buf=vim.fn["dit_tree#show"]({root})
+  local version=vim.api.nvim_buf_get_changedtick(buf)
+  vim.keymap.set("n","f",function()
+    if #choices==0 then return vim.notify("No visible columns") end
+    local win=vim.api.nvim_get_current_win()
+    vim.ui.select(choices,{
+      prompt="Find table · "..root.label,
+      format_item=function(item) return item.label.."  ("..item.count..")" end,
+    },function(choice)
+      if not choice or not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_buf(win)~=buf
+          or vim.b[buf].dit_tree_version~=version then return end
+      vim.api.nvim_set_current_win(win)
+      vim.fn["dit_tree#reveal"](choice.schema,choice.relation)
+    end)
+  end,{buffer=buf,desc="Find DIT table and expand columns"})
+  vim.b[buf].dit_tree_version=version
 end
 
 function M.open(state,r,gui,done)

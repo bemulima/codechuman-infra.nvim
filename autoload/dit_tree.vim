@@ -21,6 +21,7 @@ endfunction
 
 function! s:header() dict abort
   call self.dit_draw(self.dit_nodes, 0)
+  call self.add('f find table · Enter toggle · q close', 'noaction', 'help', '', '', 0)
   call self.add('Dadbod connections', 'noaction', 'help', '', '', 0)
   call self.dit_header()
 endfunction
@@ -52,4 +53,26 @@ function! dit_tree#show(nodes) abort
   let drawer.dit_nodes = a:nodes
   call drawer.render()
   call cursor(1, 1)
+  return bufnr()
+endfunction
+
+" Select by identity so duplicate names in different schemas stay distinct.
+function! dit_tree#reveal(schema, relation) abort
+  let drawer = db_ui#drawer#get()
+  let root = drawer.dit_nodes[0]
+  let schema = root.children[a:schema - 1]
+  let relation = schema.children[a:relation - 1]
+  let root.expanded = 1
+  let schema.expanded = 1
+  let relation.expanded = 1
+  call drawer.render()
+  let row = 1
+  for item in drawer.content
+    if get(item, 'dit_node', {}) is relation
+      call cursor(row, 1)
+      normal! zt
+      return
+    endif
+    let row += 1
+  endfor
 endfunction

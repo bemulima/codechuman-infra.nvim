@@ -27,6 +27,26 @@ for _=1,2 do
   assert(contents():find("uuid NOT NULL"),contents())
   vim.cmd("close")
 end
+local select=vim.ui.select
+table.insert(v.sections.columns.rows,{"second","user",1,"nickname","text","YES"})
+v.sections.columns.complete=false
+pg.show(r,v)
+local function key(k) vim.api.nvim_feedkeys(vim.keycode(k),"mx",false) end
+key("<CR>")
+assert(not contents():find("public"))
+local pending
+vim.ui.select=function(items,opts,cb)
+  assert(#items==2 and opts.format_item(items[2])=="second.user  (1)")
+  pending=function() cb(items[2]) end
+end
+key("f")
+pending()
+assert(contents():find("nickname") and not contents():find("uuid") and contents():find("partial"))
+assert(vim.api.nvim_get_current_line():find("user"))
+key("f")
+vim.cmd("close")
+pending()
+vim.ui.select=select
 v.generation="other"
 assert(not pcall(pg.show,r,v))
 print("Dadbod drawer PASS")
