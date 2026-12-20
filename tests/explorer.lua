@@ -44,11 +44,21 @@ focus("● user")
 press("r")
 pending(response)
 assert(not text():find("● Mailpit") and vim.api.nvim_get_current_line():find("● user"),text())
+assert(text():find("d DBeaver",1,true))
+local confirmed = false
+vim.ui.select=function(items,opts,cb)
+  assert(opts.prompt=="main / user" and items[2]=="Open DBeaver")
+  confirmed=true
+  cb("Cancel",1)
+end
+press("d")
+assert(confirmed)
 press("i")
 assert(text():find(r.access_status))
 vim.cmd("close")
 vim.ui.select=function(actions,_,cb)
   assert(actions[1][2]=="psql")
+  assert(vim.iter(actions):any(function(a) return a[2]=="dbeaver" end))
   cb(actions[2])
 end
 press("<CR>")

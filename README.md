@@ -63,7 +63,10 @@ rendering API and a fixed lw catalog read capped at 500 columns. It creates
 no Dadbod connection, saves no URL and has no SQL editor or data preview.
 For TEST configure admissions, access_file and approval_sha256 as for reads.
 
-Press `d` to request the selected database in DBeaver after confirmation.
+After updating the plugin, restart Neovim. `:InfraRefresh` reloads resources only.
+In the Infrastructure tree put the cursor on a running PostgreSQL database.
+Press `d` in Normal mode and choose Open DBeaver, or press Enter and select
+Open in DBeaver. The confirmation defaults to Cancel.
 The managed DIT project must already be linked in the default workspace.
 The default state directory is `~/.local/dit/dbeaver`, configurable with
 `dbeaver_state_dir`. TEST routes require `routes_file` and `routes_sha256`.

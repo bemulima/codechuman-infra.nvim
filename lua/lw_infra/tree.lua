@@ -34,6 +34,7 @@ end
 function M.render(resources, filter, collapsed, opts)
   opts = opts or {}
   local root = {key="",groups={},leaves={}}
+  local show_postgres = false
   for _, r in ipairs(resources) do
     if not filter or filter == r.environment_id then
       local label = "MAIN"
@@ -42,6 +43,9 @@ function M.render(resources, filter, collapsed, opts)
         label = "TEST / " .. (epic and epic:upper() or r.project) .. " · " .. r.environment_id:sub(4,9)
       end
       local access = r.access_status:match("^BLOCKED") and "blocked" or "check on open"
+      if r.engine == "postgres" and r.state == "RUNNING" and r.generation and access ~= "blocked" then
+        show_postgres = true
+      end
       add(root, opts.name or "learning-platform", r.environment_id, label, r.engine,
         {kind="resource",resource=r,key=r.connection_id,environment_id=r.environment_id,
          name=service(r.engine,r.resource), state=r.state, badge=access})
@@ -60,7 +64,11 @@ function M.render(resources, filter, collapsed, opts)
     if hl then marks[#marks+1] = {#lines-1,0,#s,hl} end
   end
   line("Infrastructure",nil,"Title")
-  line("Enter actions  t terminal  n CLI  o Web  i info  r refresh",nil,"Comment")
+  line("Enter actions  t terminal  n CLI  o Web",nil,"Comment")
+  if show_postgres then
+    line("PostgreSQL: d DBeaver  b Dadbod",nil,"Comment")
+  end
+  line("i info  h/l fold  r refresh",nil,"Comment")
   line(opts.progress or "● running   ○ offline   · unchecked",nil,opts.progress and "DiagnosticInfo" or "Comment")
   for _, err in ipairs(opts.errors or {}) do line("! "..err,nil,"DiagnosticError") end
   local function visit(parent,depth)
