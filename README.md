@@ -304,9 +304,10 @@ Exit DBeaver before closing the Neovim session to inspect the repair status.
 The configured profile determines the PostgreSQL columns that can be read.
 The session checks all 16 PostgreSQL catalogs and probes the four native
 clients separately per environment. The isolated leader is Space.
-The owner can opt in to MAIN preparation with `ready`, broker shutdown
-for a cold launch with `cold`, and the temporary Book Catalog container
-with `book`. Enter skips each option. Read each prompt before accepting.
+With `yes=all`, MAIN preparation, stopping the local broker for a cold launch
+and running the temporary Book Catalog container are selected automatically.
+Run `make dit-accept` without the flag to choose each option with [y/N].
+Enter skips an option. Server changes still require separate confirmation.
 For a cold launch press d on MAIN user before opening DBeaver manually.
 The example opener requires the exact container ID created by this run
 on desktop-linux. On exit only that one-off example is stopped and removed.
