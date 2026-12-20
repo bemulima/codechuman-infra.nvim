@@ -30,3 +30,12 @@ end
 v.generation="other"
 assert(not pcall(pg.show,r,v))
 print("Dadbod drawer PASS")
+for _,kind in ipairs({"main","test"}) do
+  local target=vim.tbl_extend("force",r,{kind=kind,environment_id=kind})
+  local client={run=function(_,args,opts,cb)
+    assert(vim.tbl_contains(args,"--auto-broker")== (kind=="main"))
+    assert(vim.tbl_contains(args,"--confirm-open"))
+    cb({status="PASS",connection_id=target.connection_id,launch_requested=true})
+  end}
+  pg.open({client=client,opts={}},target,true,function(err) assert(not err,err) end)
+end

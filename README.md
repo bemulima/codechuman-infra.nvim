@@ -71,6 +71,12 @@ The managed DIT project must already be linked in the default workspace.
 The default state directory is `~/.local/dit/dbeaver`, configurable with
 `dbeaver_state_dir`. TEST routes require `routes_file` and `routes_sha256`.
 A current TLS route and matching managed descriptor are mandatory.
+For local MAIN with the default installed profile, enable password retrieval
+via CLI in DBeaver Preferences → Connections. Close DBeaver and review
+`make dit-dbeaver services=all yes=all` in Infrastructure once. Selecting
+Open DBeaver reuses the broker or starts an eight-hour session for the
+same approved plan. This does not change servers or renew grants. Use
+`make dit-dbeaver-status` and `make dit-dbeaver-stop` in Infrastructure.
 A launch request cannot confirm that the GUI connected.
 
 Use :InfraCodex to open Codex.

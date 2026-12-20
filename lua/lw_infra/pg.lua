@@ -52,12 +52,15 @@ function M.open(state,r,gui,done)
   local args=gui and {"dbeaver","open","--confirm-open","--state-dir",
     opts.dbeaver_state_dir or vim.fn.expand("~/.local/dit/dbeaver")} or {"inspect","pg-tree"}
   local main=r.kind=="main"
+  local resume=gui and main and not opts.main_authority_file and not opts.main_access_file
+    and (not opts.dbeaver_state_dir or opts.dbeaver_state_dir==vim.fn.expand("~/.local/dit/dbeaver"))
+  if resume then table.insert(args,"--auto-broker") end
   if gui and not main and opts.routes_file and opts.routes_sha256 then
     vim.list_extend(args,{"--routes-file",opts.routes_file,"--routes-sha256",opts.routes_sha256})
   end
   vim.list_extend(args,{"--env",r.environment_id,"--connection",r.connection_id,"--generation",r.generation})
   local started=vim.uv.hrtime()
-  return state.client:run(args,{main=main,main_read=main,admissions=not main,read=not main and not gui},
+  return state.client:run(args,{timeout_ms=resume and 600000 or nil,main=main,main_read=main,admissions=not main,read=not main and not gui},
     function(v,err)
       if not v or v.status~="PASS" then return done(err or (v and v.code) or "ACCESS_BLOCKED") end
       if gui then

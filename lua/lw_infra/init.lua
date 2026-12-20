@@ -432,7 +432,8 @@ local function resource_actions(resource, shortcut)
       local function launch()
         if serial~=state.serial then return end
         if state.read_cancel then state.read_cancel() end
-        state.progress="Checking PostgreSQL access…   x cancel"
+        state.progress=gui and resource.kind=="main" and "Checking DBeaver broker and TLS…   x cancel"
+          or "Checking PostgreSQL access…   x cancel"
         repaint()
         state.read_cancel=pg.open(state,resource,gui,function(err,msg,value)
           if serial~=state.serial then return end
@@ -440,7 +441,8 @@ local function resource_actions(resource, shortcut)
           repaint()
           if err then
             panel(resource.environment_id.." / "..resource.resource,{err,gui
-              and "Requires a synced DIT project and approved TLS broker. Try b for Dadbod UI."
+              and (resource.kind=="main" and "Check make dit-dbeaver-status. Close DBeaver and review make dit-dbeaver services=all yes=all if needed."
+                or "Requires a synced DIT project and approved TLS broker. Try b for Dadbod UI.")
               or "Check PostgreSQL access and make dit-gui-check."})
             return
           end
