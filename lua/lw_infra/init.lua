@@ -359,7 +359,10 @@ local function resource_actions(resource, shortcut)
     for index, item in ipairs(ACTIONS[resource.engine] or {}) do
       if not sql or resource.kind ~= "main" or index <= 3 then table.insert(actions, item) end
     end
-    if sql and resource.kind == "worktree" and state.opts.dadbod and vim.fn.exists(":DB")==2
+    if resource.engine=="postgres" then
+      table.insert(actions, {"b  Dadbod UI · schemas / tables / columns","dadbod"})
+      table.insert(actions, {"d  Open in DBeaver · approved TLS only","dbeaver"})
+    elseif sql and resource.kind == "worktree" and state.opts.dadbod and vim.fn.exists(":DB")==2
       and state.opts.admissions and state.opts.access_file and state.opts.approval_sha256
       and resource.access_status=="PENDING_EXACT_CONTAINER_BINDING" then
       table.insert(actions, {"b  Browse with Dadbod","dadbod"})
@@ -368,7 +371,7 @@ local function resource_actions(resource, shortcut)
       and state.opts.log_policy_sha256 and state.opts.admissions then
       table.insert(actions, {"l  Structured logs","logs"})
     end
-    if sql and state.opts.dbeaver_state_dir then
+    if sql and resource.engine~="postgres" and state.opts.dbeaver_state_dir then
       table.insert(actions, {"d  Link DBeaver project","dbeaver"})
     end
   end
@@ -423,6 +426,34 @@ local function resource_actions(resource, shortcut)
     end
     if op=="psql" then psql(resource.resource, resource); return end
     if op=="logs" then M.logs(resource); return end
+    if resource.engine=="postgres" and (op=="dadbod" or op=="dbeaver") then
+      local pg=require("lw_infra.pg")
+      local gui=op=="dbeaver"
+      local function launch()
+        if serial~=state.serial then return end
+        if state.read_cancel then state.read_cancel() end
+        state.progress="Checking PostgreSQL access…   x cancel"
+        repaint()
+        state.read_cancel=pg.open(state,resource,gui,function(err,msg,value)
+          if serial~=state.serial then return end
+          state.progress,state.read_cancel=nil,nil
+          repaint()
+          if err then
+            panel(resource.environment_id.." / "..resource.resource,{err,gui
+              and "Requires a synced DIT project and approved TLS broker. Try b for Dadbod UI."
+              or "Check PostgreSQL access and make dit-gui-check."})
+            return
+          end
+          if value and not pcall(pg.show,resource,value) then return notify("DBUI_RENDER_FAILED") end
+          notify(msg)
+        end)
+      end
+      if gui then
+        vim.ui.select({"Cancel","Open DBeaver"},{prompt=resource.environment_id.." / "..resource.resource},
+          function(_,idx) if idx==2 then launch() end end)
+      else launch() end
+      return
+    end
     if op=="dadbod" then M.dadbod(); return end
     if op=="dbeaver" then M.dbeaver(); return end
     if op=="query" then query_editor(resource); return end

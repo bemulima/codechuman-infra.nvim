@@ -39,7 +39,7 @@ describe/preview/migrations is public. SQL, query/filter values and tool args
 travel through bounded stdin JSON, not shell or argv. No writes. Service
 health is container state, logs are explicitly blocked pending redaction
 policy. Compare is column metadata only and MAIN comparison remains blocked.
-DBeaver action links the existing managed project after user confirmation.
+`:InfraDBeaver` links the existing managed project after user confirmation.
 
 Tree is generated from lw registry list, grouped by exact environment ID and
 engine. All eight engines have typed local inspection actions. Non-running,
@@ -51,9 +51,26 @@ Statusline component: require("lw_infra").statusline().
 Cancel kills the local CLI process; bounded relay/engine cleanup remains with
 the CLI. Live compatibility and UI timing need acceptance on the target Mac.
 
-Dadbod is an optional future adapter for separately verified GUI/native JDBC
-or TLS routes; do not populate DBUI with unverified DSNs or credentials.
-This slice uses native typed lw inspection for all engines. Use :InfraCodex to open Codex.
+### PostgreSQL browser
+
+From Infrastructure run `make dit-update dit-check yes=all` and
+`make dit-gui-setup dit-gui-check`. Restart Neovim, open `:InfraOpen`,
+select PostgreSQL in MAIN or an admitted worktree and press `b`.
+The pinned vim-dadbod-ui drawer shows a local read-only section above
+regular Dadbod connections. Enter toggles a schema or relation, q closes.
+Repeat b to fetch a new snapshot. The DIT section uses the drawer's internal
+rendering API and a fixed lw catalog read capped at 500 columns. It creates
+no Dadbod connection, saves no URL and has no SQL editor or data preview.
+For TEST configure admissions, access_file and approval_sha256 as for reads.
+
+Press `d` to request the selected database in DBeaver after confirmation.
+The managed DIT project must already be linked in the default workspace.
+The default state directory is `~/.local/dit/dbeaver`, configurable with
+`dbeaver_state_dir`. TEST routes require `routes_file` and `routes_sha256`.
+A current TLS route and matching managed descriptor are mandatory.
+A launch request cannot confirm that the GUI connected.
+
+Use :InfraCodex to open Codex.
 
 ### MAIN PostgreSQL terminal
 
@@ -145,7 +162,7 @@ recognisable epic key. The short suffix disambiguates similar worktrees.
 | h / l | Collapse / expand a group |
 | i | Inspect the selected service, current state and access reason |
 | t | MAIN PostgreSQL terminal or configured external terminal |
-| b / d | Configured worktree Dadbod / managed DBeaver project |
+| b / d | PostgreSQL schema browser / open approved DBeaver connection |
 | l on a service | Worktree logs with approved redaction policy |
 | o | Open Web UI for Mailpit or MinIO, or configured external opener |
 | r / x | Refresh / cancel pending Explorer requests |

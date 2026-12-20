@@ -1,0 +1,32 @@
+vim.opt.rtp:prepend(vim.fn.getcwd())
+if arg[1] then
+local dir=arg[1]
+for _,p in ipairs({"vim-dadbod","vim-dadbod-ui"}) do vim.opt.rtp:append(dir.."/"..p) end
+vim.cmd("runtime plugin/dadbod.vim")
+vim.cmd("runtime plugin/db_ui.vim")
+end
+vim.cmd("filetype plugin on")
+local pg=require("lw_infra.pg")
+local r={resource="user",environment_id="main",connection_id="dit-test",generation="one",kind="main"}
+local v=vim.tbl_extend("force",r,{engine="postgres",local_only=true,read_only=true,
+  model_share_authorized=false,status="PASS",sections={columns={complete=true,
+  rows={{"public","user",1,"id","uuid","NO"},{"public","user",2,"email","text","YES"}}}}})
+local function contents() return table.concat(vim.api.nvim_buf_get_lines(0,0,-1,false),"\n") end
+local state={opts={},client={run=function(_,args,opts,cb)
+  assert(args[2]=="pg-tree" and opts.main and opts.main_read and not opts.read)
+  cb(v)
+end}}
+local received
+pg.open(state,r,false,function(err,_,value) assert(not err,err) received=value end)
+assert(received==v)
+for _=1,2 do
+  pg.show(r,v)
+  assert(vim.bo.filetype=="dbui" and contents():find("public") and not contents():find("uuid"),contents())
+  vim.api.nvim_win_set_cursor(0,{3,0})
+  vim.api.nvim_feedkeys(vim.keycode("<CR>"),"mx",false)
+  assert(contents():find("uuid NOT NULL"),contents())
+  vim.cmd("close")
+end
+v.generation="other"
+assert(not pcall(pg.show,r,v))
+print("Dadbod drawer PASS")
