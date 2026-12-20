@@ -1,0 +1,18 @@
+name: dit-book-catalog
+services:
+  db:
+    image: postgres:16-alpine
+    network_mode: none
+    command: ["postgres", "-c", "listen_addresses="]
+    environment:
+      POSTGRES_DB: catalog
+      POSTGRES_HOST_AUTH_METHOD: trust
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./seed.sql:/docker-entrypoint-initdb.d/10-books.sql:ro
+    healthcheck:
+      test: ["CMD", "psql", "-X", "-w", "-U", "catalog_reader", "-d", "catalog", "-c", "SELECT title FROM public.books LIMIT 0"]
+      interval: 3s
+      timeout: 2s
+      retries: 20

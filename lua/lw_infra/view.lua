@@ -43,6 +43,7 @@ function M.resources(value)
     resources[#resources + 1] = {
       environment_id = row.environment_id, connection_id = row.connection_id,
       engine = row.engine, project = row.project, resource = row.resource,
+      database = token(row.database, "^[%w_]+$") and row.database or nil,
       kind = row.kind, state = row.state, access_status = row.access_status,
       generation = generation,
       service = token(row.container_service, "^[a-z0-9_.-]+$") and row.container_service or nil,

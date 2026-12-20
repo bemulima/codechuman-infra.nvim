@@ -88,6 +88,16 @@ function M.open(state,r,gui,done,on_step)
   local args=gui and {"dbeaver","open","--confirm-open","--state-dir",
     opts.dbeaver_state_dir or vim.fn.expand("~/.local/dit/dbeaver")} or {"inspect","pg-tree"}
   local main=r.kind=="main"
+  if gui then
+    if r.project then vim.list_extend(args,{"--expect-project",r.project}) end
+    if r.database then vim.list_extend(args,{"--expect-database",r.database}) end
+  end
+  if gui and r.engine=="clickhouse" then
+    if r.kind~="worktree" or not opts.admissions or not opts.routes_file or not opts.routes_sha256 then
+      return done("DBEAVER_TEST_CLICKHOUSE_ROUTE_REQUIRED")
+    end
+    vim.list_extend(args,{"--engine","clickhouse"})
+  end
   local resume=gui and main and not opts.main_authority_file and not opts.main_access_file
     and (not opts.dbeaver_state_dir or opts.dbeaver_state_dir==vim.fn.expand("~/.local/dit/dbeaver"))
   if resume then table.insert(args,"--auto-broker") end
@@ -100,7 +110,10 @@ function M.open(state,r,gui,done,on_step)
     function(v,err)
       if not v or v.status~="PASS" then return done(err or (v and v.code) or "ACCESS_BLOCKED") end
       if gui then
-        if v.connection_id~=r.connection_id or v.launch_requested~=true then return done("INVALID_RECEIPT") end
+        if v.connection_id~=r.connection_id or v.launch_requested~=true
+            or v.environment_id~=r.environment_id or v.generation~=r.generation
+            or v.engine~=r.engine or v.project~=r.project or (r.database and v.database~=r.database)
+            then return done("INVALID_RECEIPT") end
         return done(nil,"DBeaver launch requested")
       end
       return done(nil,("Dadbod UI · %.2fs"):format((vim.uv.hrtime()-started)/1e9),v)

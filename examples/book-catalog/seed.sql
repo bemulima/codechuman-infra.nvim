@@ -1,0 +1,10 @@
+BEGIN;
+CREATE TABLE public.books (id integer PRIMARY KEY, title text NOT NULL);
+INSERT INTO public.books VALUES (1, 'The Quiet Index'), (2, 'A Map of Rain');
+CREATE ROLE catalog_reader LOGIN NOINHERIT;
+ALTER ROLE catalog_reader SET default_transaction_read_only = on;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE TEMPORARY ON DATABASE catalog FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO catalog_reader;
+GRANT SELECT ON public.books TO catalog_reader;
+COMMIT;

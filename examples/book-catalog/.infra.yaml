@@ -1,0 +1,12 @@
+version: 1
+name: book-catalog
+environments:
+  local:
+    provider: docker-compose
+    project: dit-book-catalog
+    services:
+      catalog:
+        type: postgres
+        container: db
+        database: catalog
+        client: psql

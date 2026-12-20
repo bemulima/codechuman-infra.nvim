@@ -292,3 +292,70 @@ After `make dit-access engines=infra` verifies an authorized profile, the
 installed lw can load the saved service references for the metadata terminal.
 Explicit access options take precedence. Update lw before restarting Neovim.
 The Explorer requests approved TEST admissions with `registry list --service-profile`.
+
+## One acceptance session for DIT-78
+
+Keep this checkout next to learning-platform-infrastructure. Quit DBeaver
+with Cmd+Q and run `make dit-accept yes=all` in Infrastructure. The command
+checks or installs the pinned Dadbod packages, upgrades the launch observer,
+verifies the MAIN broker and opens an isolated Neovim with this checkout.
+No edits to init.lua or lazy-lock.json. The right pane lists the checks.
+Exit DBeaver before closing the Neovim session to inspect the repair status.
+The configured profile determines the PostgreSQL columns that can be read.
+
+For a separately admitted TEST use the local paths and approval digests
+DIT_TEST_ADMISSIONS, DIT_TEST_ACCESS_FILE, DIT_TEST_ACCESS_SHA256,
+DIT_TEST_ROUTES_FILE and DIT_TEST_ROUTES_SHA256. The last two specify
+an approved DBeaver route file and its independent SHA-256. The TEST
+TLS broker and project descriptors must already be ready. ClickHouse
+`d` requires TEST and a pinned route. MAIN ClickHouse uses the metadata
+console. The GUI receipt must match the selected database, environment,
+project, generation, engine and connection. A launch receipt is only a
+request to open DBeaver.
+
+## Independent Compose project
+
+[Book Catalog](examples/book-catalog/.infra.yaml) has its own Compose project,
+a synthetic two-row seed and a local socket. The disposable instance has no
+host ports, no network and no persistent database volume. Local socket access
+inside this demonstration container is trusted. Use synthetic data only.
+The example connects as catalog_reader, with SELECT on books and no write
+grants. No DIT, Python or Learning Platform checkout is required.
+
+Copy the example directory into a trusted location. With Docker running,
+start the example from that directory with `docker compose up -d --wait`
+only when you intend to create the disposable container. For the Lua config
+use `opts = dofile("/absolute/path/book-catalog/profile.lua")`. To add it
+to an existing setup, append its project root and merge its connections
+table. Run :InfraValidate, then :InfraOpen → Book Catalog → local → catalog
+→ Enter → Check status. Use t after a successful check. Quit with \q.
+To remove only this disposable example run `docker compose down` from its
+directory. Stopping the container discards the example rows.
+
+For your own project copy .infra.yaml, give it a unique name and set
+project to the actual Compose project label. Set container to the service
+label and bind a trusted opener under project/environment/service with
+the canonical config filename. Keep credentials and shell commands out
+of YAML. A status probe alone does not establish read permissions.
+
+## Upgrade, migration and rollback
+
+1. Record your current plugin revision and local options. Disable the old
+   lw-infra.nvim spec and remove its runtimepath entry. Keep the options
+   and one setup call under the spec at the top of this page.
+2. Restart Neovim, run :InfraValidate, :verbose command InfraOpen and
+   :lua print(vim.inspect(vim.api.nvim_get_runtime_file("lua/lw_infra/init.lua",true))).
+   Expect a single implementation. Check :verbose nmap <leader>ii for
+   personal mapping conflicts. Use opts.shortcuts to move the action.
+3. Use Lazy update for this plugin, or update the local checkout if using
+   dir. For rollback restore the prior lockfile and run Lazy restore, or
+   point dir at a separate checkout of the recorded revision. Restore the
+   previous spec only after disabling the new one. Restart Neovim.
+4. `make test` includes the no-Python/no-lw migration and isolation fixture.
+   `make test-dadbod` requires both pinned packages and the sibling
+   Infrastructure checkout for the acceptance fixture. `make bench` uses
+   disposable PostgreSQL 16 and the same seed. Override PGBIN if needed.
+   It measures persistent psql startup, lookup and description versus
+   a one-shot catalog read via psql plus actual Dadbod drawer rendering,
+   automated selection and expansion. The user typing time, DIT admission,
+   Docker, network and GUI login are outside the measurement.

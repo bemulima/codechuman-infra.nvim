@@ -95,12 +95,17 @@ local function info(node)
     local hint = "Access is checked when opening. The registry alone does not grant access."
     if r.state ~= "RUNNING" then hint="Check container state and refresh with r."
     elseif r.access_status == "BLOCKED_AUTHORITY" then hint="Check make dit-auth-status."
+    elseif r.kind=="main" and r.engine=="clickhouse" then
+      hint="No automatic MAIN JDBC route. Use t or n with an approved metadata profile."
     elseif r.access_status:match("^BLOCKED") then hint="No approved read route. Check the provider configuration."
+    elseif r.kind=="worktree" and (r.engine=="postgres" or r.engine=="clickhouse") then
+      hint="TEST needs its own admission. For d configure a pinned TLS route and synced project."
     elseif r.kind=="main" and r.engine=="postgres" then
       hint="t opens read-only psql. Check access with make dit-access-status."
     end
     panel(r.engine.." / "..r.resource,{"Project: "..r.project,"Environment: "..r.environment_id,
-      "Container: "..r.state,"Access: "..r.access_status,"ID: "..r.connection_id,"",hint})
+      "Container: "..r.state,"Access: "..r.access_status,"ID: "..r.connection_id,
+      r.database and ("Database: "..r.database) or "",hint})
   end
 end
 
@@ -371,8 +376,9 @@ local function resource_actions(resource, shortcut)
       and state.opts.log_policy_sha256 and state.opts.admissions then
       table.insert(actions, {"l  Structured logs","logs"})
     end
-    if sql and resource.engine~="postgres" and state.opts.dbeaver_state_dir then
-      table.insert(actions, {"d  Link DBeaver project","dbeaver"})
+    if resource.engine=="clickhouse" and resource.kind=="worktree" and state.opts.admissions
+        and state.opts.routes_file and state.opts.routes_sha256 then
+      table.insert(actions, {"d  Open in DBeaver · approved TLS only","dbeaver"})
     end
   end
   if cli.supported(resource.engine) then
@@ -426,7 +432,7 @@ local function resource_actions(resource, shortcut)
     end
     if op=="psql" then psql(resource.resource, resource); return end
     if op=="logs" then M.logs(resource); return end
-    if resource.engine=="postgres" and (op=="dadbod" or op=="dbeaver") then
+    if (resource.engine=="postgres" and op=="dadbod") or op=="dbeaver" then
       local pg=require("lw_infra.pg")
       local gui=op=="dbeaver"
       local function busy()
@@ -438,7 +444,7 @@ local function resource_actions(resource, shortcut)
         if serial~=state.serial then return end
         if state.read_cancel then state.read_cancel() end
         state.progress=gui and resource.kind=="main" and "Checking DBeaver broker and TLS…   x cancel"
-          or "Checking PostgreSQL access…   x cancel"
+          or (gui and "Checking TEST broker and TLS…   x cancel" or "Checking PostgreSQL access…   x cancel")
         repaint()
         local cancel
         cancel=pg.open(state,resource,gui,function(err,msg,value)
@@ -476,7 +482,6 @@ local function resource_actions(resource, shortcut)
       return
     end
     if op=="dadbod" then M.dadbod(); return end
-    if op=="dbeaver" then M.dbeaver(); return end
     if op=="query" then query_editor(resource); return end
     prompt_fields(action[3], 1, {}, function(args)
       if serial == state.serial then read(resource, op, args) end
@@ -862,6 +867,8 @@ end
 function M.setup(opts)
   opts = opts or {}
   assert(vim.fn.has("nvim-0.10") == 1, "lw-infra requires Neovim 0.10+")
+  opts.routes_file=opts.routes_file or vim.env.DIT_TEST_ROUTES_FILE
+  opts.routes_sha256=opts.routes_sha256 or vim.env.DIT_TEST_ROUTES_SHA256
   opts.admissions=opts.admissions or vim.env.DIT_TEST_ADMISSIONS
   opts.access_file=opts.access_file or vim.env.DIT_TEST_ACCESS_FILE
   opts.approval_sha256=opts.approval_sha256 or vim.env.DIT_TEST_ACCESS_SHA256
