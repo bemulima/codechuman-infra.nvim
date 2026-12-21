@@ -458,7 +458,7 @@ local function resource_actions(resource, shortcut)
               or "Check PostgreSQL access and make dit-gui-check."})
             return
           end
-          if value and not pcall(pg.show,resource,value) then return notify("DBUI_RENDER_FAILED") end
+          if value and not pcall(pg.show,resource,value,state.buf) then return notify("DBUI_RENDER_FAILED") end
           notify(msg)
         end,function(stage)
           if serial~=state.serial or not cancel or state.read_cancel~=cancel then return end
@@ -501,6 +501,7 @@ end
 
 function M.open()
   if valid(state.buf) then
+    if require("lw_infra.pg").back(state.buf) then return end
     for _, win in ipairs(vim.fn.win_findbuf(state.buf)) do
       if vim.api.nvim_win_is_valid(win) then vim.api.nvim_set_current_win(win); return end
     end

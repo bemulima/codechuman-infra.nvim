@@ -57,7 +57,9 @@ From Infrastructure run `make dit-update dit-check yes=all` and
 `make dit-gui-setup dit-gui-check`. Restart Neovim, open `:InfraOpen`,
 select PostgreSQL in MAIN or an admitted worktree and press `b`.
 The pinned vim-dadbod-ui drawer shows a local read-only section above
-regular Dadbod connections. Enter toggles a schema or relation, q closes.
+regular Dadbod connections. A new drawer replaces Infrastructure in its pane.
+Enter toggles a schema or relation. Press `q` or `Esc` to return to the same
+Infrastructure selection. An already open DBUI keeps its own window and keys.
 Press `f` to choose a schema-qualified relation in the current snapshot.
 The picker displays the visible column count and opens the selected table
 even when its schema is folded. Use a searchable vim.ui.select provider for

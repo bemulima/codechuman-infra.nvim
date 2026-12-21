@@ -44,9 +44,10 @@ local lines={
   "5   o  Mailpit и MinIO. Проверь localhost и назначение UI.",
   "6   n  statistics, storage, nats, identity, sandbox. Выход q.",
   "       В storage повтори buckets, проверь ↑ ↓ ← → в консоли t.", "",
-  "7   b  user → Dadbod → f → public.user → колонки, затем q.",
-  vim.env.DIT_ACCEPT_COLD=="1" and "       Брокер остановлен. Сначала нажми d в Neovim, дождись запуска."
+  "7   b  user → Dadbod → f → public.user → колонки. q или Esc → Infrastructure.",
+  vim.env.DIT_ACCEPT_COLD=="1" and "       Брокер остановлен. Нажми d → Open DBeaver. Дождись запуска."
     or "       Проверка через уже запущенный брокер.",
+  "       Если открыл вручную и видишь Connection lost, закрой DBeaver (Cmd+Q) и нажми d.",
   "  d    DBeaver  →  lw_user  →  public  →  Tables  →  user",
   "       Data требует прав на все колонки.",
   "       Проверка роли в SQL Editor",

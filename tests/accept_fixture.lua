@@ -10,6 +10,11 @@ local registry={schema="dit-registry.v1",resources={
 local seen={}
 require("lw_infra.client").new=function()
   return {run=function(_,args,flags,cb)
+    if args[2]=="pg-tree" then
+      return cb(vim.tbl_extend("force",registry.resources[1],{status="PASS",read_only=true,
+        local_only=true,model_share_authorized=false,sections={columns={complete=true,
+        rows={{"public","user",1,"id","uuid","NO"}}}}}))
+    end
     assert(args[1]=="registry" and flags.main and flags.admissions)
     cb(registry)
   end}
@@ -49,7 +54,32 @@ end
 assert(seen["main / user"] and seen[registry.resources[2].environment_id.." / user"])
 assert(vim.fn.exists(":DBUI")==2 and vim.fn.exists(":DB")==2)
 assert(#vim.api.nvim_list_wins()==2)
-print("Single-session MAIN / TEST selection PASS")
+local api=vim.api
+local explorer,win=api.nvim_get_current_buf(),api.nvim_get_current_win()
+local width=api.nvim_win_get_width(win)
+local right=vim.fn.bufwinid(1)
+local function key(k) api.nvim_feedkeys(vim.keycode(k),"mx",false) end
+for i,line in ipairs(api.nvim_buf_get_lines(0,0,-1,false)) do
+  if line:find("● user",1,true) then api.nvim_win_set_cursor(win,{i,0}); break end
+end
+local pos=api.nvim_win_get_cursor(win)
+vim.ui.select=function(items,opts,choose)
+  assert(items[5][2]=="dadbod")
+  choose(items[5],5)
+end
+for _,keys in ipairs({{"<CR>","q"},{"b","<Esc>"},{"b","<Cmd>InfraOpen<CR>"}}) do
+  key(keys[1])
+  assert(vim.bo.filetype=="dbui" and api.nvim_get_current_win()==win)
+  assert(#api.nvim_list_wins()==2 and api.nvim_win_get_buf(right)==1)
+  assert(api.nvim_win_get_width(win)==width)
+  api.nvim_win_set_cursor(win,{3,0})
+  key("<CR>")
+  assert(table.concat(api.nvim_buf_get_lines(0,0,-1,false)):find("uuid"))
+  key(keys[2])
+  assert(api.nvim_get_current_buf()==explorer and vim.deep_equal(api.nvim_win_get_cursor(win),pos))
+  assert(#api.nvim_list_wins()==2 and api.nvim_win_get_width(win)==width)
+end
+print("Single-session MAIN / TEST selection and Dadbod return PASS")
 
 -- The picker may restore focus to a different row before invoking its callback.
 -- A click must stay on the selected TEST. The command still follows the cursor.
