@@ -90,7 +90,7 @@ Use :InfraCodex to open Codex.
 
 ### MAIN PostgreSQL terminal
 
-After [owner setup](https://github.com/bemulima/learning-platform-infrastructure/blob/main/docs/development/dit-main-access.md#interactive-psql),
+After [owner setup](https://github.com/bemulima/learning-platform-infrastructure/blob/main/docs/dit/technical/access-control.md#подготовка-main-и-интерактивный-psql),
 restart Neovim. Select a running MAIN PostgreSQL resource in `:InfraOpen`,
 press Enter and choose **psql · Read Only**. Use `:InfraPsql user` to skip
 the menu. The registry status is checked again when opening the terminal.
